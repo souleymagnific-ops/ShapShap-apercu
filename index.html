@@ -685,7 +685,8 @@ for (const id of ['TER', 'BRT']) {
 }
 const map = new mapboxgl.Map({ container: 'map', style: 'mapbox://styles/mapbox/standard', config: { basemap: { lightPreset: ambPreset(amb), showPointOfInterestLabels: true, showTransitLabels: false } },
   center: [-17.44, 14.70], zoom: 12.6, pitch: 55, bearing: -20, attributionControl: true, logoPosition: 'bottom-left', projection: 'mercator' });
-const padMap = (v) => { try { map.setPadding({ top: 110, bottom: Math.min(innerHeight * 0.55, v + 90), left: 0, right: 0 }); } catch {} };
+// Ne touche à la caméra que si la marge change : setPadding interrompt une animation en cours (passage 2D/3D, vol vers une gare).
+const padMap = (v) => { try { const b = Math.round(Math.min(innerHeight * 0.55, v + 90)), cur = map.getPadding(); if (cur.top === 110 && Math.round(cur.bottom) === b) return; map.setPadding({ top: 110, bottom: b, left: 0, right: 0 }); } catch {} };
 let ready = false;
 const Z3D = 14.5;
 /** Échelle des modèles : un peu grossis de loin pour rester lisibles, taille réelle de près. */
@@ -957,14 +958,25 @@ function frame(ts) {
 }
 requestAnimationFrame(frame);
 /* ---- Feuille du bas : gare choisie, prochains départs ---- */
+/** Prochain passage, sans les missions BRT masquées dans les réglages (B1 ou B2). */
+function nextShown(id, name, dir, d) {
+  if (id !== 'BRT' || missions.size >= 2) return nextArrival(id, name, dir, [], d);
+  const L = LINES.BRT, st = L.stations.find((x) => x.name === name), t = dakarMin(d); if (!st) return null; let best = null;
+  for (const tr of trips(L, dir, d)) {
+    if (!missions.has(tr.m.id) || !covers(tr, st.km) || !serves(tr, st) || Math.abs(st.km - tr.to) < 0.05) continue;
+    const at = tr.at(st.km); if (at + L.svc.dwell < t || (best && at >= best.at)) continue;
+    best = { inMin: Math.max(0, Math.ceil(at - t)), at, mission: tr.m.id, name: tripName(L, tr) };
+  }
+  return best;
+}
 function depsOf(line, name) {
   const L = LINES[line], d = now(), out = [];
-  for (const dir of ['out', 'back']) { const n = nextArrival(line, name, dir, [], d); if (n) out.push({ line, dir, n, to: n.name.split('→').pop().trim() }); }
+  for (const dir of ['out', 'back']) { const n = nextShown(line, name, dir, d); if (n) out.push({ line, dir, n, to: n.name.split('→').pop().trim() }); }
   return out.sort((a, b) => a.n.inMin - b.n.inMin);
 }
 function renderSheet() {
   const q = $('#q').value.trim().toLowerCase();
-  const nx = (id, n) => { const d = now(), x = ['out', 'back'].map((dir) => nextArrival(id, n, dir, [], d)).filter(Boolean).sort((a, b) => a.inMin - b.inMin)[0];
+  const nx = (id, n) => { const d = now(), x = ['out', 'back'].map((dir) => nextShown(id, n, dir, d)).filter(Boolean).sort((a, b) => a.inMin - b.inMin)[0];
     return x ? (id === 'TER' ? 'TER' : x.mission) + ' → ' + esc(x.name.split('→').pop().trim()) + (x.inMin > 0 ? ' dans ' + fmtMinTxt(x.inMin) : ' à quai') : 'plus de départ aujourd’hui'; };
   const row = (id, n, sub, icon, raw) => `<div class="dep press" data-st="${id}|${esc(raw ?? n)}"><span class="sico" style="background:${icon ? 'var(--line)' : id === 'TER' ? 'rgba(0,166,81,.15)' : 'rgba(255,122,26,.15)'}">${icon || (id === 'TER' ? '🚆' : '🚌')}</span><span class="to">${n}<small>${sub}</small></span><span style="color:var(--sub)">›</span></div>`;
   if (q) {
@@ -999,7 +1011,8 @@ $('#q').addEventListener('focus', () => { qFocus = true; setH(snaps()[1], true);
   try { navigator.permissions.query({ name: 'geolocation' }).then((r) => { if (r.state === 'granted') navigator.geolocation.getCurrentPosition((p) => { lastPos = [p.coords.longitude, p.coords.latitude]; if (qFocus && !$('#q').value) renderSheet(); }); }).catch(() => {}); } catch {} });
 $('#q').addEventListener('blur', () => setTimeout(() => { qFocus = false; if (!$('#q').value) renderSheet(); }, 250));
 // iPhone (appli sur l'écran d'accueil) : après le clavier, la page peut rester décalée ou rétrécie et laisser une bande noire en bas.
-const unshift = () => { window.scrollTo(0, 0); document.body.scrollTop = 0; map.resize(); setH(h, false); };
+let lastWH = '';
+const unshift = () => { if (window.scrollY || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; } const wh = innerWidth + 'x' + innerHeight; if (wh !== lastWH) { lastWH = wh; map.resize(); setH(h, false); } };
 document.addEventListener('focusout', () => setTimeout(unshift, 120));
 if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (Math.abs(visualViewport.height - innerHeight) < 40) unshift(); });
 window.addEventListener('resize', () => setTimeout(unshift, 60));
@@ -1104,7 +1117,7 @@ $$('#nav button').forEach((b, i) => (b.onclick = () => {
 let gLine = 'TER';
 function renderGares() {
   const L = LINES[gLine], d = now();
-  $('#glist').innerHTML = L.stations.map((s) => { const n = ['out', 'back'].map((dir) => nextArrival(gLine, s.name, dir, [], d)).filter(Boolean).sort((a, b) => a.inMin - b.inMin)[0];
+  $('#glist').innerHTML = L.stations.map((s) => { const n = ['out', 'back'].map((dir) => nextShown(gLine, s.name, dir, d)).filter(Boolean).sort((a, b) => a.inMin - b.inMin)[0];
     return `<div class="row press" data-st="${gLine}|${esc(s.name)}"><span class="tag" style="background:${COLOR[gLine]}">${gLine}</span><span class="nm">${esc(s.name)}<small>km ${s.km.toFixed(1)}</small></span><span class="min ${n && n.inMin > 6 ? 'later' : ''}" style="font-size:17px">${n ? fmtMin(n.inMin) : '—'}</span></div>`; }).join('');
 }
 $$('#gl button').forEach((b) => (b.onclick = () => { $$('#gl button').forEach((x) => x.classList.toggle('on', x === b)); gLine = b.dataset.l; renderGares(); }));
