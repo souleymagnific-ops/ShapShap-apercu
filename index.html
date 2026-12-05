@@ -33,7 +33,9 @@ button{cursor:pointer}
 .city{display:flex;align-items:center;gap:9px;padding:6px 14px 6px 6px;border-radius:24px;font-weight:700;font-size:17px}
 .logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#00A651,#007A3D);display:grid;place-items:center;color:#fff;font-weight:900;position:relative;overflow:hidden}
 .logo::after{content:"";position:absolute;left:0;right:0;bottom:5px;height:5px;background:linear-gradient(90deg,#00A651 33%,var(--y) 33% 66%,var(--r) 66%)}
-.live{margin-left:auto;display:flex;align-items:center;gap:7px;padding:9px 13px;border-radius:20px;font-weight:700;font-size:14px}
+.live{margin-left:auto;display:flex;align-items:center;gap:7px;padding:7px 13px;border-radius:20px;font-weight:700;font-size:14px}
+.live .lv{display:flex;flex-direction:column;line-height:1.1}.live .lv small{font-size:11px;color:var(--sub);font-weight:700}
+.tip{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 64px);max-width:270px;padding:12px 14px;border-radius:18px;font-size:13.5px;line-height:1.35;z-index:6;transition:opacity .25s}.tip b{display:block;margin-bottom:3px}.tip.off{opacity:0;pointer-events:none}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--r);animation:pulse 1.6s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(232,50,60,.6)}100%{box-shadow:0 0 0 10px rgba(232,50,60,0)}}
 .chips{position:absolute;left:12px;top:calc(env(safe-area-inset-top) + 62px);display:flex;gap:6px;padding:4px;border-radius:22px}
@@ -55,11 +57,14 @@ button{cursor:pointer}
 .seg3 button{padding:10px 4px;border-radius:14px;background:var(--line);font-weight:700;font-size:13px}
 .seg3 button.on{background:var(--ink);color:var(--bg)}
 /* feuille du bas */
+#sheet.peek .sec{display:none}#sheet.peek .dep{border-top:0}
 #sheet{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 84px);border-radius:28px;padding:8px 14px 12px;touch-action:none;overflow:hidden;display:flex;flex-direction:column;transition:height .45s cubic-bezier(.2,.95,.25,1),transform .45s cubic-bezier(.2,.95,.25,1)}
 #sheet.hide{transform:translateY(calc(100% + 140px))}
 #sheet .grab{width:38px;height:5px;border-radius:3px;background:var(--sub);opacity:.4;margin:2px auto 10px;flex:none}
 #sheet .body{overflow:auto;flex:1;overscroll-behavior:contain}
 .search{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:16px;background:var(--line);color:var(--sub);font-size:17px;flex:none}
+.sico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:16px;flex:none}
+mark{background:rgba(0,166,81,.2);color:inherit;border-radius:4px;padding:0 1px}
 .search input{flex:1;min-width:0;outline:0;font-size:17px;color:var(--ink)}
 .sec{font-size:13px;font-weight:700;color:var(--sub);margin:14px 2px 6px;display:flex;justify-content:space-between;gap:8px}
 .dep{display:flex;align-items:center;gap:10px;padding:10px 4px;border-top:.5px solid var(--line)}
@@ -125,7 +130,12 @@ button{cursor:pointer}
 .frb{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:10px;font-size:12px;font-weight:800;white-space:nowrap;flex:none}
 .frb.plan{background:rgba(120,128,142,.15);color:var(--sub)}.frb.live{background:rgba(22,163,74,.14);color:#0E8A43}.frb.old{background:rgba(245,158,11,.16);color:#B45309}
 .frb.live i{width:7px;height:7px;border-radius:50%;background:#16A34A;box-shadow:0 0 0 3px rgba(22,163,74,.2)}
-.leg .row{align-items:flex-start}.leg .nm small{margin-top:0}
+.leg .row{align-items:flex-start}
+.xv{margin-left:auto;color:var(--sub);font-weight:600;font-size:15px;white-space:nowrap}.chev{color:var(--sub);font-weight:700;transition:transform .25s}.xp.open .chev{transform:rotate(90deg)}
+.xpb{display:none;padding:4px 12px 12px;border-top:.5px solid var(--line)}.xpb.open{display:block}.xpb .lbar{margin:8px 0 0}.xpb .ambr{padding:6px 0;background:none}.xpb .bldc{margin-top:8px}.xpb .bldc button{background:var(--bg)}.xpb .list{background:none}
+html.calm *,html.calm *::before,html.calm *::after{transition:none!important;animation:none!important}
+html.big #sbody,html.big #veh,html.big .page,html.big .chips,html.big .top{zoom:1.14}
+html.hc{--sub:#3A3A40;--line:rgba(0,0,0,.2);--glass:rgba(255,255,255,.96)}html.hc .vm b{border-width:3px}.leg .nm small{margin-top:0}
 .vm b em{font-style:normal;font-size:9px;margin-left:3px;opacity:.9}.z0 .vm b em{display:none}
 nav{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 10px);height:66px;border-radius:33px;display:grid;grid-template-columns:repeat(4,1fr);padding:5px;z-index:5}
 nav button{border-radius:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:700;color:var(--sub);position:relative;z-index:1}
@@ -141,7 +151,8 @@ nav button.on{color:var(--terT)}nav button.on b{transform:translateY(-1px) scale
 <section class="view" id="v-carte">
   <div id="map"></div>
   <div class="top"><div class="city glass press"><span class="logo">S</span>Dakar</div>
-    <div class="live glass"><span class="dot"></span><span id="nlive">0</span>&nbsp;en ligne</div></div>
+    <div class="live glass press" id="livep"><span style="font-size:15px">🕒</span><span class="lv"><span><b id="nlive">0</b> véhicules</span><small>horaires prévus</small></span></div></div>
+  <div class="tip glass off" id="livetip"><b>Positions estimées</b>Les véhicules sont placés d’après les horaires officiels. Aucun ne transmet encore sa position GPS : quand ce sera le cas, leur badge passera à « Direct ».</div>
   <div class="chips glass">
     <button class="chip on press" data-f="all">Tout</button>
     <button class="chip press" data-f="TER"><i style="background:var(--ter)"></i>TER</button>
@@ -162,7 +173,7 @@ nav button.on{color:var(--terT)}nav button.on b{transform:translateY(-1px) scale
   </div>
   <div id="sheet" class="glass">
     <div class="grab"></div>
-    <label class="search">🔍 <input id="q" placeholder="Gare ou station" autocomplete="off"></label>
+    <label class="search">🔍 <input id="q" placeholder="Où allez-vous ?" autocomplete="off"></label>
     <div class="body" id="sbody"></div>
   </div>
   <div id="veh" class="glass"></div>
@@ -186,36 +197,39 @@ nav button.on{color:var(--terT)}nav button.on b{transform:translateY(-1px) scale
 
 <section class="view off" id="v-reglages"><div class="page">
   <h1>Réglages</h1>
-  <div class="hero dkhero"><h2>Dakar</h2><p>TER · BRT (B1, B2) · horaires prévus</p><span class="b">✓ Gares en 3D</span><span class="b">🕐 Heure de Dakar</span></div>
-  <div class="sec"><span>Lignes affichées</span></div>
-  <div class="lbar"><button class="pill on press" data-m="TER">● TER</button><button class="pill on press" data-ms="B1" style="--pc:var(--brt)">● BRT B1</button><button class="pill on press" data-ms="B2" style="--pc:var(--brt)">● BRT B2</button></div>
-  <p class="note" style="margin-top:-4px">Carte, gares et départs suivent ce choix. Au moins une ligne reste affichée.</p>
-  <div class="sec"><span>Bâtiments</span></div>
-  <div class="bldc" id="bstyle">
+  <div class="sec"><span>Carte</span></div>
+  <div class="list">
+    <div class="row press xp" data-x="bld"><span class="ic" style="background:#E0A262">🏘</span><span class="nm">Bâtiments</span><span class="xv" id="bsv"></span><span class="chev">›</span></div><div class="xpb" id="x-bld"><div class="bldc" id="bstyle">
     <button class="press" data-bs="auto"><svg viewBox="0 0 100 60"><rect width="100" height="60" fill="#EDE7DC"/><rect x="12" y="20" width="22" height="40" fill="#E6CF8F"/><rect x="40" y="10" width="20" height="50" fill="#DDD7CC"/><rect x="66" y="26" width="24" height="34" fill="#E8B9A4"/></svg>Automatique</button>
     <button class="press" data-bs="classic"><svg viewBox="0 0 100 60"><rect width="100" height="60" fill="#F2EEE8"/><rect x="12" y="20" width="22" height="40" fill="#E6E1D8"/><rect x="40" y="10" width="20" height="50" fill="#DDD7CC"/><rect x="66" y="26" width="24" height="34" fill="#E6E1D8"/></svg>Classique</button>
     <button class="press" data-bs="dakar"><svg viewBox="0 0 100 60"><rect width="100" height="60" fill="#FCE9C8"/><rect x="12" y="20" width="22" height="40" fill="#E9C99A"/><rect x="40" y="10" width="20" height="50" fill="#F7F3EA"/><rect x="66" y="26" width="24" height="34" fill="#E8B9A4"/><g fill="#8FA0B8"><rect x="16" y="26" width="5" height="6"/><rect x="25" y="26" width="5" height="6"/><rect x="44" y="16" width="5" height="6"/><rect x="51" y="16" width="5" height="6"/><rect x="70" y="32" width="5" height="6"/><rect x="80" y="32" width="5" height="6"/></g></svg>Couleurs de Dakar</button>
-  </div>
-  <p class="note">Couleurs de Dakar : façades ocre, sable, blanc cassé et rose, comme dans les quartiers. Automatique : Couleurs de Dakar, ou Classique si le téléphone est en mode Économie.</p>
-  <div class="sec"><span>Ambiance</span></div>
-  <div class="ambr" id="ambr"><button data-a="auto">◐</button><button data-a="dawn">🌅</button><button data-a="day">☀️</button><button data-a="dusk">🌇</button><button data-a="night">🌙</button></div>
-  <p class="note">Automatique : aube 6 h – 8 h, jour, crépuscule 18 h – 20 h, nuit (heure de Dakar). Les feux des véhicules s’allument au crépuscule et la nuit.</p>
-  <div class="sec"><span>Carte</span></div>
-  <div class="list">
-    <div class="row"><span class="ic" style="background:var(--ter)">🚆</span><span class="nm">Véhicules en 3D</span><button class="tog on" id="tVeh"></button></div>
-    <div class="row"><span class="ic" style="background:#5856D6">3D</span><span class="nm">Vue 3D inclinée</span><button class="tog on" id="tTilt"></button></div>
-    <div class="row"><span class="ic" style="background:#8E6E4F">🧍</span><span class="nm">Voyageurs sur les quais</span><button class="tog on" id="tPpl"></button></div>
+  </div><p class="note">Couleurs de Dakar : façades ocre, sable, blanc cassé et rose. Automatique : Couleurs de Dakar, ou Classique en mode Économie.</p></div>
     <div class="row"><span class="ic" style="background:#30B0C7">🛰</span><span class="nm">Vue satellite</span><button class="tog" id="tSat"></button></div>
     <div class="row"><span class="ic" style="background:#0A84FF">🌦</span><span class="nm">Météo réelle<small id="wxl">Pluie, nuages et brume d’harmattan à Dakar</small></span><button class="tog on" id="tWx"></button></div>
     <div class="row"><span class="ic" style="background:#FF9500">★</span><span class="nm">Lieux et commerces</span><button class="tog on" id="tPoi"></button></div>
+  </div>
+  <div class="sec"><span>Affichage</span></div>
+  <div class="list">
+    <div class="row press xp" data-x="amb"><span class="ic" style="background:#AF52DE">◐</span><span class="nm">Ambiance</span><span class="xv" id="ambv"></span><span class="chev">›</span></div><div class="xpb" id="x-amb"><div class="ambr" id="ambr"><button data-a="auto">◐</button><button data-a="dawn">🌅</button><button data-a="day">☀️</button><button data-a="dusk">🌇</button><button data-a="night">🌙</button></div><p class="note">Automatique : aube 6 h – 8 h, jour, crépuscule 18 h – 20 h, nuit (heure de Dakar). Feux allumés au crépuscule et la nuit.</p></div>
+    <div class="row"><span class="ic" style="background:#5856D6">3D</span><span class="nm">Vue 3D inclinée</span><button class="tog on" id="tTilt"></button></div>
     <div class="row"><span class="ic" style="background:#8E8E93">⚡︎</span><span class="nm">Niveau de détail<small id="lodl">Auto (Élevé)</small></span><select class="lod" id="lod"><option value="auto">Auto</option><option value="high">Élevé</option><option value="eco">Économie</option></select></div>
   </div>
-  <p class="note">Économie : moins de 3D et d’animations, pour les téléphones modestes ou une batterie faible.</p>
-  <div class="sec"><span>Positions des véhicules</span></div>
-  <div class="list leg">
+  <div class="sec"><span>Véhicules</span></div>
+  <div class="list">
+    <div class="row press xp" data-x="lines"><span class="ic" style="background:var(--ter)">🚆</span><span class="nm">Lignes affichées</span><span class="xv" id="linesv"></span><span class="chev">›</span></div><div class="xpb" id="x-lines"><div class="lbar"><button class="pill on press" data-m="TER">● TER</button><button class="pill on press" data-ms="B1" style="--pc:var(--brt)">● BRT B1</button><button class="pill on press" data-ms="B2" style="--pc:var(--brt)">● BRT B2</button></div><p class="note">Au moins une ligne reste affichée.</p></div>
+    <div class="row"><span class="ic" style="background:var(--brt)">🚌</span><span class="nm">Véhicules en 3D</span><button class="tog on" id="tVeh"></button></div>
+    <div class="row"><span class="ic" style="background:#8E6E4F">🧍</span><span class="nm">Voyageurs sur les quais</span><button class="tog on" id="tPpl"></button></div>
+    <div class="row press xp" data-x="leg"><span class="ic" style="background:#5A6170">🕒</span><span class="nm">Positions : prévu ou direct</span><span class="xv" id="legv"></span><span class="chev">›</span></div><div class="xpb" id="x-leg"><div class="list leg">
     <div class="row"><span class="frb plan">🕒 Prévu</span><span class="nm"><small>Position estimée d’après les horaires officiels. C’est le cas de tous les véhicules aujourd’hui.</small></span></div>
     <div class="row"><span class="frb live"><i></i>Direct</span><span class="nm"><small>Position réelle reçue il y a moins d’une minute.</small></span></div>
     <div class="row"><span class="frb old">⚠︎ Ancienne</span><span class="nm"><small>Dernière position réelle de plus de 2 min : à prendre avec prudence.</small></span></div>
+  </div></div>
+  </div>
+  <div class="sec"><span>Accessibilité</span></div>
+  <div class="list">
+    <div class="row"><span class="ic" style="background:#1F2937">↯</span><span class="nm">Réduire les animations<small>Caméra sans mouvement doux, voyageurs immobiles</small></span><button class="tog" id="tCalm"></button></div>
+    <div class="row"><span class="ic" style="background:#1F2937">Aa</span><span class="nm">Texte plus grand</span><button class="tog" id="tBig"></button></div>
+    <div class="row"><span class="ic" style="background:#1F2937">◑</span><span class="nm">Contraste renforcé<small>Textes plus foncés, lignes plus épaisses</small></span><button class="tog" id="tHc"></button></div>
   </div>
   <div class="sec"><span>À propos</span></div>
   <div class="list"><div class="row"><span class="ic" style="background:#8E8E93">ⓘ</span><span class="nm">Données et crédits<small>Fond de carte © Mapbox © OpenStreetMap · tracés OpenStreetMap · horaires : grilles publiques TER et BRT · météo Open-Meteo</small></span></div>
@@ -658,6 +672,8 @@ const shown = (id) => modes.has(id) && (F === 'all' || F === id);
 let missions = new Set(store.get('n.miss', ['B1', 'B2']));
 const shownV = (v) => shown(v.id) && (v.id !== 'BRT' || missions.has(v.mission));
 const now = () => new Date();
+const fmtMinTxt = (m) => (m < 60 ? m + ' min' : 'à ' + clock2(dakarMin(now()) + m));
+let lastPos = null;
 const fmtMin = (m) => (m < 1 ? '<span class="blink">À quai</span>' : m < 60 ? `${m}<small> min</small>` : clock2(dakarMin(now()) + m));
 function ambPreset(a) { if (a !== 'auto') return a; const h = now().getUTCHours() + now().getUTCMinutes() / 60; return h < 6 || h >= 20 ? 'night' : h < 8 ? 'dawn' : h >= 18 ? 'dusk' : 'day'; }
 /* ---- Carte ---- */
@@ -726,6 +742,7 @@ function people(vs, now) {
       return false;
     };
     const face = P.side > 0 ? 180 : 0, N = P.ppl.length;
+    if (S.calm) { const n = Math.min(N, Math.ceil((N * (now - P.dep)) / 240000)); if (!P.st) P.ppl.slice(0, n).forEach((p) => put(p, p.a, p.l, face + p.turn)); continue; }
     // Portes : comptées depuis le milieu réel du véhicule (décalé au terminus pour qu'il tienne en entier sur la voie).
     let mid = 0;
     if (v) { const half = (CARS[v.id].length / 2) * CAR_LEN[v.id] * sc / 1000, rg = kmRange(v.id, v.dir), q = onTrack(v.id, v.dir, Math.max(rg[0] + half, Math.min(rg[1] - half, v.km))).ll; mid = (q[0] - P.c[0]) * 111320 * cl * fx + (q[1] - P.c[1]) * 111320 * fy; }
@@ -947,19 +964,37 @@ function depsOf(line, name) {
 }
 function renderSheet() {
   const q = $('#q').value.trim().toLowerCase();
+  const nx = (id, n) => { const d = now(), x = ['out', 'back'].map((dir) => nextArrival(id, n, dir, [], d)).filter(Boolean).sort((a, b) => a.inMin - b.inMin)[0];
+    return x ? (id === 'TER' ? 'TER' : x.mission) + ' → ' + esc(x.name.split('→').pop().trim()) + (x.inMin > 0 ? ' dans ' + fmtMinTxt(x.inMin) : ' à quai') : 'plus de départ aujourd’hui'; };
+  const row = (id, n, sub, icon) => `<div class="dep press" data-st="${id}|${esc(n)}"><span class="sico" style="background:${icon ? 'var(--line)' : id === 'TER' ? 'rgba(0,166,81,.15)' : 'rgba(255,122,26,.15)'}">${icon || (id === 'TER' ? '🚆' : '🚌')}</span><span class="to">${n}<small>${sub}</small></span><span style="color:var(--sub)">›</span></div>`;
   if (q) {
-    const hits = [];
+    const hits = [], hl = (n) => { const i = n.toLowerCase().indexOf(q); return esc(n.slice(0, i)) + '<mark>' + esc(n.slice(i, i + q.length)) + '</mark>' + esc(n.slice(i + q.length)); };
     for (const id of ['TER', 'BRT']) for (const s of LINES[id].stations) if (s.name.toLowerCase().includes(q)) hits.push([id, s.name]);
-    $('#sbody').innerHTML = hits.length ? hits.slice(0, 20).map(([id, n]) => `<div class="dep press" data-st="${id}|${esc(n)}"><span class="tag" style="background:${COLOR[id]}">${id}</span><span class="to">${esc(n)}</span><span style="color:var(--sub)">›</span></div>`).join('') : '<div class="empty">Aucune gare ne correspond.</div>';
+    hits.sort((a, b) => a[1].toLowerCase().indexOf(q) - b[1].toLowerCase().indexOf(q));
+    $('#sbody').innerHTML = hits.length ? '<div class="sec"><span>Suggestions</span></div>' + hits.slice(0, 12).map(([id, n]) => row(id, hl(n), (id === 'TER' ? 'Gare TER' : 'Station BRT') + ' · ' + nx(id, n))).join('') : '<div class="empty">Aucune gare ni station ne correspond.</div>';
+    return;
+  }
+  if (qFocus) {
+    // Avant de taper : la gare la plus proche (si on connaît la position) et les gares récentes.
+    let html = '';
+    if (lastPos) { let b = null, bd = 1e9; for (const id of ['TER', 'BRT']) for (const st of LINES[id].stations) { const p = onTrack(id, 'out', st.km).ll, d = dist(p, lastPos); if (d < bd) { bd = d; b = [id, st.name]; } }
+      if (b) html += '<div class="sec"><span>À proximité</span></div>' + row(b[0], esc(b[1]), (bd < 1 ? Math.round(bd * 1000) + ' m' : bd.toFixed(1) + ' km') + ' · ' + nx(b[0], b[1]), '🎯'); }
+    const rec = store.get('n.recent', []).filter((r) => LINES[r[0]] && LINES[r[0]].stations.some((x) => x.name === r[1]));
+    if (rec.length) html += '<div class="sec"><span>Récents</span></div>' + rec.map(([id, n]) => row(id, esc(n), (id === 'TER' ? 'Gare TER' : 'Station BRT') + ' · ' + nx(id, n), '🕘')).join('');
+    $('#sbody').innerHTML = html || '<div class="empty">Tape le nom d’une gare TER ou d’une station BRT.</div>';
     return;
   }
   const { line, name } = selStation, deps = depsOf(line, name);
   $('#sbody').innerHTML = `<div class="sec"><span>📍 ${esc(name)}</span><span style="color:${COLOR[line]}">${line === 'TER' ? 'Gare TER' : 'Station BRT'} · <span class="frb plan" style="padding:2px 7px">🕒 prévu</span></span></div>` +
-    (deps.length ? deps.map((x) => `<div class="dep"><span class="tag" style="background:${COLOR[x.line]}">${esc(x.line === 'TER' ? 'TER' : x.n.mission)}</span><span class="to">→ ${esc(x.to)}<small>${x.n.inMin > 0 ? 'À ' + esc(name) + ' à ' + clock2(x.n.at) : 'À quai à ' + esc(name)}</small></span><span class="min ${x.n.inMin > 6 ? 'later' : ''}">${fmtMin(x.n.inMin)}</span></div>`).join('')
+    (deps.length ? deps.map((x) => `<div class="dep"><span class="tag" style="background:${COLOR[x.line]}">${esc(x.line === 'TER' ? 'TER' : x.n.mission)}</span><span class="to">→ ${esc(x.to)}<small>${x.n.inMin > 0 ? esc(name) + ' · à ' + clock2(x.n.at) : 'À quai à ' + esc(name)} · 🕒 prévu</small></span><span class="min ${x.n.inMin > 6 ? 'later' : ''}">${fmtMin(x.n.inMin)}</span></div>`).join('')
       : '<div class="empty">Plus de départ aujourd’hui.</div>');
 }
 $('#q').addEventListener('input', renderSheet);
-$('#q').addEventListener('focus', () => setH(snaps()[2], true));
+let qFocus = false;
+$('#q').addEventListener('focus', () => { qFocus = true; setH(snaps()[1], true); renderSheet();
+  // Position seulement si déjà autorisée (pas de demande surprise en tapant dans la recherche).
+  try { navigator.permissions.query({ name: 'geolocation' }).then((r) => { if (r.state === 'granted') navigator.geolocation.getCurrentPosition((p) => { lastPos = [p.coords.longitude, p.coords.latitude]; if (qFocus && !$('#q').value) renderSheet(); }); }).catch(() => {}); } catch {} });
+$('#q').addEventListener('blur', () => setTimeout(() => { qFocus = false; if (!$('#q').value) renderSheet(); }, 250));
 $('#sbody').addEventListener('click', (e) => { const r = e.target.closest('[data-st]'); if (!r) return; const [id, n] = r.dataset.st.split('|'); $('#q').value = ''; $('#q').blur(); pickStation(id, n, true); });
 // En zoomant sur une gare ou une station, la feuille affiche ses passages : ce qu'on lit correspond à ce qu'on voit.
 map.on('moveend', () => {
@@ -969,19 +1004,21 @@ map.on('moveend', () => {
   if (best && LINES[best.line].stations.some((x) => x.name === best.name) && (best.line !== selStation.line || best.name !== selStation.name)) { selStation = best; store.set('n.station', best); renderSheet(); }
 });
 function pickStation(line, name, fly) {
+  store.set('n.recent', [[line, name], ...store.get('n.recent', []).filter((r) => r[0] !== line || r[1] !== name)].slice(0, 4));
   selStation = { line, name }; store.set('n.station', selStation); renderSheet(); closeVeh(); setH(snaps()[1], true);
   if (fly) { const s = LINES[line].stations.find((x) => x.name === name); if (s) map.flyTo({ center: onTrack(line, 'out', s.km).ll, zoom: 16, pitch: 60, duration: 1600 }); }
 }
 setInterval(() => { if (!$('#q').value) renderSheet(); if (selVeh) renderVeh(); }, 5000);
 renderSheet();
 // Feuille à crans
-const sh = $('#sheet'), snaps = () => [212, 320, Math.min(430, innerHeight * 0.46)]; let h = 168, sy = null, h0 = 0;
-const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; document.documentElement.style.setProperty('--sh', v + 'px'); padMap(v); };
+// Deux états : aperçu (recherche + prochain départ, la carte reste presque entière) et détails (tous les départs).
+const sh = $('#sheet'), snaps = () => [146, Math.min(560, Math.round(innerHeight * 0.6))]; let h = 146, sy = null, h0 = 0;
+const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; sh.classList.toggle('peek', v < 200); document.documentElement.style.setProperty('--sh', v + 'px'); padMap(v); };
 setH(snaps()[0], true);
 sh.addEventListener('pointerdown', (e) => { if (e.target.closest('input') || (e.target.closest('.body') && h > 200)) return; sy = e.clientY; h0 = h; sh.setPointerCapture(e.pointerId); });
-sh.addEventListener('pointermove', (e) => { if (sy == null) return; setH(Math.max(140, Math.min(innerHeight * 0.5, h0 + sy - e.clientY)), false); });
+sh.addEventListener('pointermove', (e) => { if (sy == null) return; setH(Math.max(130, Math.min(innerHeight * 0.62, h0 + sy - e.clientY)), false); });
 sh.addEventListener('pointerup', (e) => { if (sy == null) return; const moved = Math.abs(e.clientY - sy); sy = null; const s = snaps();
-  setH(moved < 6 ? s[(s.indexOf(h0) + 1) % 3] ?? s[1] : s.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a)), true); });
+  setH(moved < 6 ? (h0 < 200 ? s[1] : s[0]) : e.clientY < sy - 0 && h > h0 + 30 ? s[1] : h < h0 - 30 ? s[0] : s.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a)), true); });
 map.on('click', () => { if (selVeh) closeVeh(); else setH(snaps()[0], true); });
 /* ---- Fiche véhicule ---- */
 let follow = false, fLvl = 2, fZoom = null, fBrg = null, gest = false;
@@ -990,7 +1027,7 @@ const FZ = [0, 15.8, 17.2, 18.4, 19.6];
 const angTo = (a, b) => ((((b - a) % 360) + 540) % 360) - 180;
 let fT = 0;
 function followCam(v) {
-  const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_; const k = (tau) => 1 - Math.exp(-dt / tau);
+  const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_; const k = (tau) => (S.calm ? 1 : 1 - Math.exp(-dt / tau));
   const sc = vScale(map.getZoom()), half = (CARS[v.id].length / 2) * CAR_LEN[v.id] * sc / 1000, rg = kmRange(v.id, v.dir), km = Math.max(rg[0] + half, Math.min(rg[1] - half, v.km));
   // Cap pris sur 60 m de voie (pas sur un seul segment) pour que la caméra ne tremble pas dans les aiguillages.
   const a = onTrack(v.id, v.dir, km - v.sign * 0.03).ll, b = onTrack(v.id, v.dir, km + v.sign * 0.03).ll;
@@ -1032,7 +1069,7 @@ function renderVeh() {
 $$('.chip').forEach((c) => (c.onclick = () => { $$('.chip').forEach((x) => x.classList.toggle('on', x === c)); F = c.dataset.f; applyFilter(); }));
 let flat = false;
 $('#b2d').onclick = () => { flat = !flat; $('#b2d').textContent = flat ? '3D' : '2D'; map.easeTo({ pitch: flat ? 0 : 58, bearing: flat ? 0 : map.getBearing(), duration: 700 }); };
-$('#bloc').onclick = () => { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition((p) => map.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 15.5, duration: 1400 }), () => {}, { enableHighAccuracy: true, timeout: 8000 }); };
+$('#bloc').onclick = () => { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition((p) => { lastPos = [p.coords.longitude, p.coords.latitude]; map.flyTo({ center: lastPos, zoom: 15.5, duration: 1400 }); }, () => {}, { enableHighAccuracy: true, timeout: 8000 }); };
 const AMBC = { auto: '#FFB347', dawn: '#FF8C69', day: '#FFB800', dusk: '#FF5E3A', night: '#5856D6' }, AMBL = { auto: 'Auto', dawn: 'Aube', day: 'Jour', dusk: 'Soir', night: 'Nuit' };
 /** Feux allumés au crépuscule et la nuit, éteints le jour. */
 function lightsOn() { const on = ['night', 'dusk'].includes(ambPreset(amb)) && (() => { try { return S.veh; } catch { return true; } })(); for (const id of ['veh3d-n', 'veh-glow']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); }
@@ -1046,6 +1083,8 @@ function setAmb(a) {
 }
 setAmb(amb);
 setInterval(() => { if (amb === 'auto') setAmb('auto'); }, 120000);
+$('#livep').onclick = (e) => { e.stopPropagation(); $('#livetip').classList.toggle('off'); };
+document.addEventListener('click', (e) => { if (!e.target.closest('#livep')) $('#livetip').classList.add('off'); });
 $('#bamb').onclick = (e) => { e.stopPropagation(); $('#amb').classList.toggle('off'); };
 $$('#seg button').forEach((b) => (b.onclick = () => setAmb(b.dataset.a)));
 let bMode = '1';
@@ -1087,7 +1126,7 @@ function renderTrajets() {
     : '<div class="empty" style="padding:14px">Plus de trajet direct aujourd’hui.</div>';
 }
 /* ---- Réglages ---- */
-const S = Object.assign({ bstyle: 'auto', lod: 'auto', veh: true, tilt: true, ppl: true, sat: false, wx: true, poi: true }, store.get('n.set', {}));
+const S = Object.assign({ bstyle: 'auto', lod: 'auto', veh: true, tilt: true, ppl: true, sat: false, wx: true, poi: true, calm: false, big: false, hc: false }, store.get('n.set', {}));
 const saveS = () => store.set('n.set', S);
 const lodNow = () => (S.lod !== 'auto' ? S.lod : (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) ? 'eco' : 'high');
 const dakarBld = () => (S.bstyle === 'dakar' || (S.bstyle === 'auto' && lodNow() === 'high'));
@@ -1133,13 +1172,23 @@ function applyLod() {
   if (map.getLayer('st3d')) map.setLayerZoomRange('st3d', eco ? 16 : 15.3, 24);
   vis('ppl', S.ppl && !eco); applyBuildings();
 }
+/** Accessibilité et valeurs affichées dans les lignes repliables des réglages. */
+function applyA11y() {
+  const H = document.documentElement; H.classList.toggle('calm', S.calm); H.classList.toggle('big', S.big); H.classList.toggle('hc', S.hc);
+  $('#bsv').textContent = { auto: 'Automatique', classic: 'Classique', dakar: 'Couleurs de Dakar' }[S.bstyle];
+  $('#ambv').textContent = amb === 'auto' ? 'Auto' : AMBL[amb];
+  $('#linesv').textContent = [modes.has('TER') && 'TER', ...['B1', 'B2'].filter((m) => modes.has('BRT') && missions.has(m))].filter(Boolean).join(', ');
+  $('#legv').textContent = '🕒 Prévu';
+  if (map.getLayer('line')) { try { map.setPaintProperty('line', 'line-opacity', 1); map.setPaintProperty('line-case', 'line-color', S.hc ? '#111' : '#fff'); } catch {} }
+}
 function applyCfg() {
+  applyA11y();
   addDakarBuildings();
   vis('veh3d', S.veh); vis('veh3d-n', S.veh && ['night', 'dusk'].includes(ambPreset(amb))); vis('veh-glow', S.veh && ['night', 'dusk'].includes(ambPreset(amb)));
   try { map.setConfigProperty('basemap', 'showPointOfInterestLabels', S.poi); map.setConfigProperty('basemap', 'lightPreset', ambPreset(amb)); } catch {}
   applyLod(); applyWx();
 }
-const togs = { tVeh: 'veh', tTilt: 'tilt', tPpl: 'ppl', tSat: 'sat', tWx: 'wx', tPoi: 'poi' };
+const togs = { tVeh: 'veh', tTilt: 'tilt', tPpl: 'ppl', tSat: 'sat', tWx: 'wx', tPoi: 'poi', tCalm: 'calm', tBig: 'big', tHc: 'hc' };
 for (const [id, k] of Object.entries(togs)) {
   $('#' + id).classList.toggle('on', !!S[k]);
   $('#' + id).onclick = () => {
@@ -1160,6 +1209,9 @@ $$('[data-ms]').forEach((b) => { b.classList.toggle('on', missions.has(b.dataset
   if (!missions.size) modes.delete('BRT'); else modes.add('BRT'); store.set('n.miss', [...missions]);
   $$('[data-ms]').forEach((x) => x.classList.toggle('on', missions.has(x.dataset.ms))); applyFilter(); }; });
 loadWx(); if (flat) map.setPitch(0);
+$$('.xp').forEach((r) => (r.onclick = () => { const b = $('#x-' + r.dataset.x), o = !b.classList.contains('open'); b.classList.toggle('open', o); r.classList.toggle('open', o); }));
+document.addEventListener('click', (e) => { if (e.target.closest('#bstyle,#ambr,[data-m],[data-ms]')) setTimeout(applyA11y, 0); });
+applyA11y();
 $('#reset').onclick = () => { store.set('n.set', {}); store.set('n.miss', ['B1', 'B2']); location.reload(); };
 $$('[data-m]').forEach((b) => (b.onclick = () => { const id = b.dataset.m; if (modes.has(id) && modes.size > 1) modes.delete(id); else modes.add(id); b.classList.toggle('on', modes.has(id)); applyFilter(); }));
 flat = !S.tilt; if (flat) $('#b2d').textContent = '3D';
