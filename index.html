@@ -585,6 +585,15 @@ for (const [id, out, back] of [['TER', 'TER', 'TER_back'], ['BRT', 'BRT_back', '
     TRACK[id][dir] = { c, cum, pairs };
   }
 }
+/** Étendue de la voie réelle, en km de la grille horaire : la voie OSM continue souvent un peu au-delà de l'arrêt
+    (jusqu'aux butoirs), ce qui permet de garer une rame entière au terminus sans la décaler hors du quai. */
+const RANGE = {};
+function kmRange(id, dir) {
+  const k = id + dir; if (RANGE[k]) return RANGE[k];
+  const T = TRACK[id][dir], P = T.pairs, end = T.cum[T.cum.length - 1], inv = (r, a, b) => a[0] + ((r - a[1]) * (b[0] - a[0])) / (b[1] - a[1]);
+  const x0 = inv(0, P[0], P[1]), x1 = inv(end, P[0], P[1]), y0 = inv(0, P[P.length - 2], P[P.length - 1]), y1 = inv(end, P[P.length - 2], P[P.length - 1]);
+  return (RANGE[k] = [Math.min(x0, x1, P[0][0]), Math.max(y0, y1, P[P.length - 1][0])]);
+}
 function onTrack(id, dir, km) {
   const T = TRACK[id][dir], P = T.pairs;
   let r;
@@ -617,7 +626,8 @@ const padMap = (v) => { try { map.setPadding({ top: 110, bottom: Math.min(innerH
 let ready = false;
 const Z3D = 14.5;
 /** Échelle des modèles : un peu grossis de loin pour rester lisibles, taille réelle de près. */
-const vScale = (z) => (z >= 17 ? 1 : z <= Z3D ? 2.2 : 2.2 - ((z - Z3D) / (17 - Z3D)) * 1.2);
+// Grossis de loin pour rester lisibles, à leur taille réelle dès que les gares 3D apparaissent (sinon ils débordent sur les quais).
+const vScale = (z) => (z >= 15.6 ? 1 : z <= Z3D ? 1.8 : 1.8 - ((z - Z3D) / (15.6 - Z3D)) * 0.8);
 /** Voitures d'un véhicule : modèle, km de son centre (en arrière de la tête), demi-tour pour la dernière voiture du TER. */
 const CARS = { TER: [['ter-head', 0.5, 0], ['ter-mid', 1.5, 0], ['ter-mid', 2.5, 0], ['ter-head', 3.5, 180]], BRT: [['brt-front', 0.5, 0], ['brt-rear', 1.5, 0]] };
 const CAR_LEN = { TER: 18.15, BRT: 9.5 };
@@ -671,7 +681,7 @@ function people(vs, now) {
     const face = P.side > 0 ? 180 : 0, N = P.ppl.length;
     // Portes : comptées depuis le milieu réel du véhicule (décalé au terminus pour qu'il tienne en entier sur la voie).
     let mid = 0;
-    if (v) { const half = (CARS[v.id].length / 2) * CAR_LEN[v.id] * sc / 1000, q = onTrack(v.id, v.dir, Math.max(half, Math.min(LINES[v.id].lengthKm - half, v.km))).ll; mid = (q[0] - P.c[0]) * 111320 * cl * fx + (q[1] - P.c[1]) * 111320 * fy; }
+    if (v) { const half = (CARS[v.id].length / 2) * CAR_LEN[v.id] * sc / 1000, rg = kmRange(v.id, v.dir), q = onTrack(v.id, v.dir, Math.max(rg[0] + half, Math.min(rg[1] - half, v.km))).ll; mid = (q[0] - P.c[0]) * 111320 * cl * fx + (q[1] - P.c[1]) * 111320 * fy; }
     const doors = P.doors.map((d) => mid + d * sc);
     if (P.st) {
       const e = (now - P.st.arr) / 1000;
@@ -721,8 +731,14 @@ function stations3d() {
     const o = L.TER_back.stops.find((x) => x.name === s.name); if (!o) continue;
     // Centre de la gare : à mi-chemin entre les deux voies réelles (les nœuds d'arrêt OSM peuvent être à côté des rails).
     const m0 = [(s.lng + o.lng) / 2, (s.lat + o.lat) / 2], pa = proj(L.TER.coords, m0), pb = proj(L.TER_back.coords, m0);
-    const c = dist(pa, pb) < 0.012 ? [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2] : m0, i = near(L.TER.coords, c), h = hdg(L.TER.coords, i);
+    let c = dist(pa, pb) < 0.012 ? [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2] : m0, i = near(L.TER.coords, c), h = hdg(L.TER.coords, i);
     const kind = s.name === 'Dakar' || s.name === 'AIBD' ? 'end' : TER_POLES_N.includes(s.name) ? 'pole' : 'halt';
+    // Terminus : le quai est centré sur la rame garée (elle tient entière entre les butoirs et le bout du quai).
+    if (kind === 'end') {
+      const sk = LINES.TER.stations.find((x) => x.name === s.name).km, half = (CARS.TER.length / 2) * CAR_LEN.TER / 1000;
+      const at = (dir) => { const rg = kmRange('TER', dir); return onTrack('TER', dir, Math.max(rg[0] + half, Math.min(rg[1] - half, sk))).ll; };
+      const qa = at('out'), qb = at('back'); c = [(qa[0] + qb[0]) / 2, (qa[1] + qb[1]) / 2];
+    }
     // Terminus : la tête de quai (butoirs) est du côté de la fin de ligne.
     f.push({ type: 'Feature', properties: { model: 'ter-st-' + kind, rot: h + ROT_OFF + (s.name === 'Dakar' ? 180 : 0) }, geometry: { type: 'Point', coordinates: c } });
     // Quais : celui de la voie aller est du côté de l'arrêt aller (à gauche ou à droite du milieu).
@@ -768,7 +784,7 @@ function apart(id, dir, ll, brg, sc) {
 function cars3d(vs) {
   const z = map.getZoom(), sc = vScale(z), out = [];
   for (const v of vs) for (const [model, i, flip] of CARS[v.id]) {
-    const half = (CARS[v.id].length / 2) * CAR_LEN[v.id] * sc / 1000, kc = Math.max(half, Math.min(LINES[v.id].lengthKm - half, v.km)), km = kc - v.sign * ((i - CARS[v.id].length / 2) * CAR_LEN[v.id] * sc) / 1000, p = onTrack(v.id, v.dir, km);
+    const half = (CARS[v.id].length / 2) * CAR_LEN[v.id] * sc / 1000, rg = kmRange(v.id, v.dir), kc = Math.max(rg[0] + half, Math.min(rg[1] - half, v.km)), km = kc - v.sign * ((i - CARS[v.id].length / 2) * CAR_LEN[v.id] * sc) / 1000, p = onTrack(v.id, v.dir, km);
     out.push({ type: 'Feature', properties: { model, rot: p.brg + ROT_OFF + flip, s: sc }, geometry: { type: 'Point', coordinates: apart(v.id, v.dir, p.ll, p.brg, sc) } });
   }
   return { type: 'FeatureCollection', features: out };
@@ -795,7 +811,7 @@ map.on('style.load', () => {
   map.addLayer({ id: 'ppl', type: 'model', source: 'ppl', slot: 'middle', minzoom: 16, layout: { 'model-id': ['get', 'model'] },
     paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-translation': [0, 0, ['get', 'z']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-color': ['get', 'col'], 'model-color-mix-intensity': 1 } });
   map.addSource('st3d', { type: 'geojson', data: stations3d() });
-  map.addLayer({ id: 'st3d', type: 'model', source: 'st3d', slot: 'middle', minzoom: 14.8, layout: { 'model-id': ['get', 'model'] },
+  map.addLayer({ id: 'st3d', type: 'model', source: 'st3d', slot: 'middle', minzoom: 15.3, layout: { 'model-id': ['get', 'model'] },
     paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addSource('veh3d', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'veh3d', type: 'model', source: 'veh3d', slot: 'top', minzoom: Z3D - 0.01, layout: { 'model-id': ['get', 'model'] },
