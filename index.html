@@ -230,7 +230,7 @@ nav button.on{color:var(--terT)}nav button.on b{transform:translateY(-1px) scale
   <div class="sec"><span>Véhicules</span></div>
   <div class="list">
     <div class="row press xp" data-x="lines"><span class="ic" style="background:var(--ter)">🚆</span><span class="nm">Lignes affichées</span><span class="xv" id="linesv"></span><span class="chev">›</span></div><div class="xpb" id="x-lines"><div class="lbar"><button class="pill on press" data-m="TER">● TER</button><button class="pill on press" data-ms="B1" style="--pc:var(--brt)">● BRT B1</button><button class="pill on press" data-ms="B2" style="--pc:var(--brt)">● BRT B2</button></div><p class="note">Au moins une ligne reste affichée.</p></div>
-    <div class="row"><span class="ic" style="background:var(--brt)">🚌</span><span class="nm">Véhicules en 3D</span><button class="tog on" id="tVeh"></button></div>
+    <div class="row"><span class="ic" style="background:var(--ter)">🚆</span><span class="nm">Véhicules en 3D</span><button class="tog on" id="tVeh"></button></div>
     <div class="row"><span class="ic" style="background:#8E6E4F">🧍</span><span class="nm">Voyageurs sur les quais</span><button class="tog on" id="tPpl"></button></div>
     <div class="row press xp" data-x="leg"><span class="ic" style="background:#5A6170">🕒</span><span class="nm">Positions : prévu ou direct</span><span class="xv" id="legv"></span><span class="chev">›</span></div><div class="xpb" id="x-leg"><div class="list leg">
     <div class="row"><span class="frb plan">🕒 Prévu</span><span class="nm"><small>Position estimée d’après les horaires officiels. C’est le cas de tous les véhicules aujourd’hui.</small></span></div>
@@ -245,7 +245,7 @@ nav button.on{color:var(--terT)}nav button.on b{transform:translateY(-1px) scale
     <div class="row"><span class="ic" style="background:#1F2937">◑</span><span class="nm">Contraste renforcé<small>Textes plus foncés, lignes plus épaisses</small></span><button class="tog" id="tHc"></button></div>
   </div>
   <div class="sec"><span>À propos</span></div>
-  <div class="list"><div class="row"><span class="ic" style="background:#8E8E93">ⓘ</span><span class="nm">Données et crédits<small>Fond de carte © Mapbox © OpenStreetMap · tracés OpenStreetMap · horaires : grilles publiques TER et BRT · météo Open-Meteo</small></span></div>
+  <div class="list"><div class="row"><span class="ic" style="background:#8E8E93">ⓘ</span><span class="nm">Données et crédits<small>Fond de carte © Mapbox © OpenStreetMap · tracés OpenStreetMap · horaires : grilles publiques du TER · météo Open-Meteo</small></span></div>
     <div class="row press" id="reset"><span class="ic" style="background:#8E8E93">↺</span><span class="nm">Réinitialiser les réglages</span></div></div>
 </div></section>
 
@@ -680,8 +680,12 @@ function onTrack(id, dir, km) {
   return { ll: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], brg };
 }
 /* ---- État ---- */
-let F = 'all', modes = new Set(['TER', 'BRT']), selStation = null /* rien d'affiché tant que l'utilisateur n'a rien demandé */, selVeh = null, amb = store.get('n.amb', 'auto');
-const shown = (id) => modes.has(id) && (F === 'all' || F === id);
+/* Offre : le BRT est développé mais réservé à la future formule premium (ShapShap+). Tant qu'elle n'est pas ouverte,
+   tout ce qui concerne le BRT est masqué (lignes, véhicules, stations, recherche, itinéraires). Déblocage prévu : store 'n.plus'. */
+const PREMIUM = { BRT: store.get('n.plus', false) === true };
+const LIDS = PREMIUM.BRT ? ['TER', 'BRT'] : ['TER'];
+let F = 'all', modes = new Set(LIDS), selStation = null /* rien d'affiché tant que l'utilisateur n'a rien demandé */, selVeh = null, amb = store.get('n.amb', 'auto');
+const shown = (id) => (id !== 'BRT' || PREMIUM.BRT) && modes.has(id) && (F === 'all' || F === id);
 let missions = new Set(store.get('n.miss', ['B1', 'B2']));
 const shownV = (v) => shown(v.id) && (v.id !== 'BRT' || missions.has(v.mission));
 const now = () => new Date();
@@ -825,7 +829,7 @@ function stations3d() {
     const nm = ALIAS[s.name] || s.name, Nn = kind === 'halt' ? 16 : 24, ex = [kind === 'end' ? (s.name === 'Dakar' ? -40 : 40) : 25.2, 6.6];
     if (fresh) { addPlat('TER|' + nm + '|out', c, h, sd, -38, 38, 4.5, 5.7, 4.1, ex, 't', Nn, DOORS.TER); addPlat('TER|' + nm + '|back', c, h, -sd, -38, 38, 4.5, 5.7, 4.1, ex, 't', Nn, DOORS.TER); }
   }
-  for (const key of ['BRT', 'BRT_back']) for (const s of L[key].stops) {
+  for (const key of PREMIUM.BRT ? ['BRT', 'BRT_back'] : []) for (const s of L[key].stops) {
     if (!s.plat) continue;
     const i = near(L[key].coords, [s.lng, s.lat]), h = hdg(L[key].coords, i), r = (h * Math.PI) / 180;
     // Côté du quai : à gauche ou à droite du sens de circulation (produit vectoriel avec la direction).
@@ -1119,7 +1123,7 @@ function renderSheet() {
   const row = (id, n, sub, icon, raw) => `<div class="dep press" data-st="${id}|${esc(raw ?? n)}"><span class="sico" style="background:${icon ? 'var(--line)' : id === 'TER' ? 'rgba(0,166,81,.15)' : 'rgba(255,122,26,.15)'}">${icon || (id === 'TER' ? '🚆' : '🚌')}</span><span class="to">${n}<small>${sub}</small></span><span style="color:var(--sub)">›</span></div>`;
   if (q) {
     const hits = [], hl = (n) => { const i = n.toLowerCase().indexOf(q); return esc(n.slice(0, i)) + '<mark>' + esc(n.slice(i, i + q.length)) + '</mark>' + esc(n.slice(i + q.length)); };
-    for (const id of ['TER', 'BRT']) for (const s of LINES[id].stations) if (s.name.toLowerCase().includes(q)) hits.push([id, s.name]);
+    for (const id of LIDS) for (const s of LINES[id].stations) if (s.name.toLowerCase().includes(q)) hits.push([id, s.name]);
     hits.sort((a, b) => a[1].toLowerCase().indexOf(q) - b[1].toLowerCase().indexOf(q));
     $('#sbody').innerHTML = hits.length ? '<div class="sec"><span>Suggestions</span></div>' + hits.slice(0, 12).map(([id, n]) => row(id, hl(n), (id === 'TER' ? 'Gare TER' : 'Station BRT') + ' · ' + nx(id, n), null, n)).join('') : '<div class="empty">Aucune gare ni station ne correspond.</div>';
     return;
@@ -1127,9 +1131,9 @@ function renderSheet() {
   if (qFocus) {
     // Avant de taper : la gare la plus proche (si on connaît la position) et les gares récentes.
     let html = pickFor === 'from' && route ? `<div class="step">Destination : <b>${esc(route.to.name)}</b> · d’où pars-tu ?</div>` : '';
-    if (lastPos) { let b = null, bd = 1e9; for (const id of ['TER', 'BRT']) for (const st of LINES[id].stations) { const p = onTrack(id, 'out', st.km).ll, d = dist(p, lastPos); if (d < bd) { bd = d; b = [id, st.name]; } }
+    if (lastPos) { let b = null, bd = 1e9; for (const id of LIDS) for (const st of LINES[id].stations) { const p = onTrack(id, 'out', st.km).ll, d = dist(p, lastPos); if (d < bd) { bd = d; b = [id, st.name]; } }
       if (b) html += '<div class="sec"><span>À proximité</span></div>' + row(b[0], esc(b[1]), (bd < 1 ? Math.round(bd * 1000) + ' m' : bd.toFixed(1) + ' km') + ' · ' + nx(b[0], b[1]), '🎯', b[1]); }
-    const rec = store.get('n.recent', []).filter((r) => LINES[r[0]] && LINES[r[0]].stations.some((x) => x.name === r[1]) && !(pickFor === 'from' && route && route.to.name === r[1]));
+    const rec = store.get('n.recent', []).filter((r) => LIDS.includes(r[0]) && LINES[r[0]] && LINES[r[0]].stations.some((x) => x.name === r[1]) && !(pickFor === 'from' && route && route.to.name === r[1]));
     if (rec.length) html += '<div class="sec"><span>Récents</span></div>' + rec.slice(0, 3).map(([id, n]) => row(id, esc(n), (id === 'TER' ? 'Gare TER' : 'Station BRT') + ' · ' + nx(id, n), '🕘', n)).join('');
     // Puis toutes les gares desservies, ligne par ligne (dans l'ordre du trajet), avec le prochain passage.
     for (const id of ['TER', 'BRT']) if (shown(id)) html += `<div class="sec"><span>${id === 'TER' ? 'Gares du TER' : 'Stations du BRT'}</span><span style="color:${COLOR[id]}">${LINES[id].stations.length}</span></div>` + LINES[id].stations.map((st) => row(id, esc(st.name), nx(id, st.name), null, st.name)).join('');
@@ -1275,7 +1279,7 @@ function renderGares() {
 $$('#gl button').forEach((b) => (b.onclick = () => { $$('#gl button').forEach((x) => x.classList.toggle('on', x === b)); gLine = b.dataset.l; renderGares(); }));
 $('#glist').addEventListener('click', (e) => { const r = e.target.closest('[data-st]'); if (!r) return; const [id, n] = r.dataset.st.split('|'); $('#nav button[data-v=carte]').click(); pickStation(id, n, true); });
 /* ---- Trajets (même ligne, trajet direct) ---- */
-const opts = ['TER', 'BRT'].flatMap((id) => LINES[id].stations.map((s) => `<option value="${id}|${esc(s.name)}">${id} · ${esc(s.name)}</option>`)).join('');
+const opts = LIDS.flatMap((id) => LINES[id].stations.map((s) => `<option value="${id}|${esc(s.name)}">${id} · ${esc(s.name)}</option>`)).join('');
 $('#tfrom').innerHTML = '<option value="">Départ…</option>' + opts; $('#tto').innerHTML = '<option value="">Arrivée…</option>' + opts;
 $('#tfrom').onchange = $('#tto').onchange = renderTrajets;
 function renderTrajets() {
@@ -1368,6 +1372,9 @@ $$('[data-ms]').forEach((b) => { b.classList.toggle('on', missions.has(b.dataset
   if (!missions.size) modes.delete('BRT'); else modes.add('BRT'); store.set('n.miss', [...missions]);
   $$('[data-ms]').forEach((x) => x.classList.toggle('on', missions.has(x.dataset.ms))); applyFilter(); }; });
 loadWx(); if (flat) map.setPitch(0);
+if (!PREMIUM.BRT) { // une seule ligne : pas de filtre TER/BRT, pas de choix de lignes, pas d'onglet BRT dans Gares
+  for (const el of [$('.chips'), $('.xp[data-x=lines]'), $('#x-lines'), $('#gl button[data-l=BRT]')]) if (el) el.style.display = 'none';
+}
 initGeo();
 $$('.xp').forEach((r) => (r.onclick = () => { const b = $('#x-' + r.dataset.x), o = !b.classList.contains('open'); b.classList.toggle('open', o); r.classList.toggle('open', o); }));
 document.addEventListener('click', (e) => { if (e.target.closest('#bstyle,#ambr,[data-m],[data-ms]')) setTimeout(applyA11y, 0); });
