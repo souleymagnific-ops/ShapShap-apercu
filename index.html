@@ -612,7 +612,8 @@ for (const id of ['TER', 'BRT']) {
 }
 const map = new mapboxgl.Map({ container: 'map', style: 'mapbox://styles/mapbox/standard', config: { basemap: { lightPreset: ambPreset(amb), showPointOfInterestLabels: true, showTransitLabels: false } },
   center: [-17.44, 14.70], zoom: 12.6, pitch: 55, bearing: -20, attributionControl: true, logoPosition: 'bottom-left', projection: 'mercator' });
-let ready = false;
+const padMap = (v) => { try { map.setPadding({ top: 110, bottom: Math.min(innerHeight * 0.55, v + 90), left: 0, right: 0 }); } catch {} };
+let ready = false; window.__map = map; window.__veh = () => lastList; window.__onTrack = (...a) => onTrack(...a);
 const zcls = () => { const z = map.getZoom(), el = $('#v-carte'); el.classList.toggle('z0', z < 12.3); el.classList.toggle('z1', z >= 12.3 && z < 14.2); };
 map.on('zoom', zcls);
 map.on('style.load', () => {
@@ -650,7 +651,7 @@ function frame(ts) {
         const lab = v.id === 'TER' ? 'TER' : v.mission;
         el.innerHTML = `<b style="background:${COLOR[v.id]}">${esc(lab)}</b><i style="border-left-color:${COLOR[v.id]}"></i>`;
         el.onclick = (e) => { e.stopPropagation(); openVeh(v.key); };
-        m = new mapboxgl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat(p.ll).addTo(map); markers.set(v.key, m);
+        m = new mapboxgl.Marker({ element: el, rotationAlignment: 'viewport', pitchAlignment: 'viewport' }).setLngLat(p.ll).addTo(map); markers.set(v.key, m);
       }
       m.setLngLat(p.ll);
       const arrow = m.getElement().querySelector('i'); arrow.style.transform = `rotate(${p.brg - 90 - map.getBearing()}deg)`;
@@ -693,8 +694,8 @@ setInterval(() => { if (!$('#q').value) renderSheet(); if (selVeh) renderVeh(); 
 renderSheet();
 // Feuille à crans
 const sh = $('#sheet'), snaps = () => [212, 320, Math.min(430, innerHeight * 0.46)]; let h = 168, sy = null, h0 = 0;
-const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; document.documentElement.style.setProperty('--sh', v + 'px'); };
-setH(snaps()[1], true);
+const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; document.documentElement.style.setProperty('--sh', v + 'px'); padMap(v); };
+setH(snaps()[0], true);
 sh.addEventListener('pointerdown', (e) => { if (e.target.closest('input') || (e.target.closest('.body') && h > 200)) return; sy = e.clientY; h0 = h; sh.setPointerCapture(e.pointerId); });
 sh.addEventListener('pointermove', (e) => { if (sy == null) return; setH(Math.max(140, Math.min(innerHeight * 0.5, h0 + sy - e.clientY)), false); });
 sh.addEventListener('pointerup', (e) => { if (sy == null) return; const moved = Math.abs(e.clientY - sy); sy = null; const s = snaps();
@@ -702,8 +703,8 @@ sh.addEventListener('pointerup', (e) => { if (sy == null) return; const moved = 
 map.on('click', () => { if (selVeh) closeVeh(); else setH(snaps()[0], true); });
 /* ---- Fiche véhicule ---- */
 let follow = false;
-function openVeh(key) { selVeh = key; follow = false; renderVeh(); $('#veh').classList.add('on'); sh.classList.add('hide'); document.documentElement.style.setProperty('--sh', $('#veh').offsetHeight + 'px'); }
-function closeVeh() { selVeh = null; follow = false; $('#veh').classList.remove('on'); sh.classList.remove('hide'); document.documentElement.style.setProperty('--sh', h + 'px'); }
+function openVeh(key) { selVeh = key; follow = false; renderVeh(); $('#veh').classList.add('on'); sh.classList.add('hide'); document.documentElement.style.setProperty('--sh', $('#veh').offsetHeight + 'px'); padMap($('#veh').offsetHeight); }
+function closeVeh() { selVeh = null; follow = false; $('#veh').classList.remove('on'); sh.classList.remove('hide'); document.documentElement.style.setProperty('--sh', h + 'px'); padMap(h); }
 function renderVeh() {
   const v = lastList.find((x) => x.key === selVeh);
   if (!v) { closeVeh(); return; }
