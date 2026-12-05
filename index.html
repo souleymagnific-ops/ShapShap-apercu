@@ -65,6 +65,19 @@ button{cursor:pointer}
 .search{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:16px;background:var(--line);color:var(--sub);font-size:17px;flex:none}
 .sico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:16px;flex:none}
 mark{background:rgba(0,166,81,.2);color:inherit;border-radius:4px;padding:0 1px}
+.rh{display:flex;align-items:center;gap:10px;margin:10px 2px 6px}.rt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}.rt span{color:var(--sub);font-weight:700;font-size:13px}.rt b{font-size:19px}
+.rx{width:30px;height:30px;border-radius:50%;background:var(--line);font-weight:800;flex:none}
+.opt{padding:12px 6px;border-top:.5px solid var(--line)}.ot{display:flex;justify-content:space-between;align-items:baseline}.ot b{font-size:18px;font-variant-numeric:tabular-nums}.ot span{font-weight:800;color:var(--terT)}
+.oc{display:flex;align-items:center;gap:6px;margin:6px 0 4px;flex-wrap:wrap}.oc i{color:var(--sub);font-style:normal}.lc.w{font-weight:700;font-size:13px;color:var(--sub);background:var(--line);padding:4px 8px;border-radius:9px}
+.opt small,.tl small{display:block;color:var(--sub);font-weight:600;font-size:12.5px}
+.back{font-weight:700;color:var(--blue);padding:6px 2px}
+.tl{position:relative;margin:4px 0 6px}.tl .st{display:flex;gap:12px;align-items:flex-start;padding:9px 2px;position:relative}.tl .st>div{flex:1;min-width:0}.tl .tm{font-weight:800;font-variant-numeric:tabular-nums}
+.tl .dot{width:14px;height:14px;border-radius:50%;border:3px solid var(--lc,#0A84FF);background:#fff;flex:none;margin-top:3px;position:relative;z-index:1}
+.tl .st::before{content:"";position:absolute;left:8px;top:22px;bottom:-12px;width:4px;background:var(--lc,#0A84FF)}.tl .st.w::before{background:repeating-linear-gradient(#0A84FF 0 4px,transparent 4px 9px);width:3px}.tl .st.e::before,.tl .st.f::before{display:none}.tl .st.f .dot{border-color:var(--ink);background:var(--ink)}
+.fol{margin-top:8px;padding:8px 12px;border-radius:12px;background:var(--lc);color:#fff;font-weight:800;font-size:13.5px}.fol[disabled]{background:var(--line);color:var(--sub)}
+.go2{width:100%;margin:2px 0 6px;padding:11px;border-radius:14px;background:var(--line);font-weight:800}
+.step{padding:10px 4px;font-weight:600;color:var(--sub)}.step b{color:var(--ink)}
+.me{width:18px;height:18px;border-radius:50%;background:#0A84FF;border:3px solid #fff;box-shadow:0 0 0 6px rgba(10,132,255,.25),0 2px 6px rgba(0,0,0,.3)}
 .search input{flex:1;min-width:0;outline:0;font-size:17px;color:var(--ink)}
 .sec{font-size:13px;font-weight:700;color:var(--sub);margin:14px 2px 6px;display:flex;justify-content:space-between;gap:8px}
 .dep{display:flex;align-items:center;gap:10px;padding:10px 4px;border-top:.5px solid var(--line)}
@@ -879,6 +892,12 @@ map.on('style.load', () => {
   map.addSource('ppl', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'ppl', type: 'model', source: 'ppl', slot: 'middle', minzoom: 16, layout: { 'model-id': ['get', 'model'] },
     paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-translation': [0, 0, ['get', 'z']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-color': ['get', 'col'], 'model-color-mix-intensity': 1 } });
+  map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  map.addLayer({ id: 'route-case', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': 13, 'line-emissive-strength': 1 } });
+  map.addLayer({ id: 'route-ride', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': 8, 'line-emissive-strength': 1 } });
+  map.addLayer({ id: 'route-walk', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0A84FF', 'line-width': 5, 'line-dasharray': [0.1, 1.8], 'line-emissive-strength': 1 } });
+  map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', slot: 'top', filter: ['in', ['get', 'k'], ['literal', ['a', 'b']]], paint: { 'circle-radius': 9, 'circle-color': ['match', ['get', 'k'], 'a', '#0A84FF', '#111114'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
+  drawRoute();
   map.addSource('st3d', { type: 'geojson', data: stations3d() });
   map.addLayer({ id: 'st3d', type: 'model', source: 'st3d', slot: 'middle', minzoom: 15.3, layout: { 'model-id': ['get', 'model'] },
     paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
@@ -969,6 +988,125 @@ function nextShown(id, name, dir, d) {
   }
   return best;
 }
+
+/* ==== Itinéraire : position → gare la plus proche, destination, trajets directs ou avec correspondance à pied ==== */
+let geo = 'unknown', route = null, pickFor = 'to', selOpt = null, posMk = null;
+const WALK_KMH = 4.5, DETOUR = 1.3, NEAR_MAX = 5; // km : au-delà, on ne propose pas de marcher jusqu'à la gare
+const walkMin = (km) => Math.max(1, Math.ceil(((km * DETOUR) / WALK_KMH) * 60));
+const stOf = (id, name) => LINES[id].stations.find((x) => x.name === name);
+const stLL = (id, name) => onTrack(id, 'out', stOf(id, name).km).ll;
+const fmtD = (km) => (km < 1 ? Math.round(km * 100) * 10 + ' m' : km.toFixed(1).replace('.', ',') + ' km');
+function nearest(ll, id) {
+  let b = null;
+  for (const lid of id ? [id] : ['TER', 'BRT']) if (shown(lid)) for (const st of LINES[lid].stations) { const d = dist(stLL(lid, st.name), ll); if (!b || d < b.d) b = { id: lid, name: st.name, d }; }
+  return b;
+}
+// Correspondances TER ↔ BRT à pied (gares proches) ; distance calculée sur les vraies positions.
+const XFER = [['Dakar', 'Papa Gueye Fall'], ['Colobane', 'Place de la Nation'], ['Thiaroye', 'Préfecture de Guédiawaye']]
+  .filter(([a, b]) => stOf('TER', a) && stOf('BRT', b)).map(([a, b]) => ({ TER: a, BRT: b, km: dist(stLL('TER', a), stLL('BRT', b)) }));
+/** Prochains passages directs de a vers b sur une ligne, au départ de a après t (minutes depuis minuit). */
+function rides(id, a, b, t, d, n = 3) {
+  const L = LINES[id], sa = stOf(id, a), sb = stOf(id, b), out = []; if (!sa || !sb || sa === sb) return out;
+  const dir = sb.km > sa.km ? 'out' : 'back';
+  for (const tr of trips(L, dir, d)) {
+    if (id === 'BRT' && !missions.has(tr.m.id)) continue;
+    const lo = Math.min(tr.from, tr.to) - 1e-6, hi = Math.max(tr.from, tr.to) + 1e-6;
+    if (sa.km < lo || sa.km > hi || sb.km < lo || sb.km > hi || !serves(tr, sa) || !serves(tr, sb)) continue;
+    const dep = tr.at(sa.km), arr = tr.at(sb.km); if (dep < t - 0.01) continue;
+    const stops = L.stations.filter((x) => serves(tr, x) && (x.km - sa.km) * (sb.km - x.km) > 0).length + 1;
+    out.push({ type: 'ride', id, mission: tr.m.id, dir, k: tr.k, from: a, to: b, dep, arr, stops, term: tripName(L, tr).split('→').pop().trim(), fk: sa.km, tk: sb.km });
+    if (out.length >= n) break;
+  }
+  return out.sort((x, y) => x.dep - y.dep);
+}
+/** Options d'itinéraire (3 au plus), triées par heure d'arrivée. */
+function plan(r, d) {
+  const t0 = dakarMin(d), opts = [], to = r.to;
+  const cands = r.from ? [{ ...r.from, walk: 0 }] : lastPos ? ['TER', 'BRT'].map((id) => nearest(lastPos, id)).filter((x) => x && x.d <= NEAR_MAX).map((x) => ({ id: x.id, name: x.name, walk: x.d })) : [];
+  for (const o of cands) {
+    const w0 = o.walk ? walkMin(o.walk) : 0, walk0 = o.walk ? [{ type: 'walk', id: o.id, to: o.name, km: o.walk, min: w0 }] : [];
+    if (o.id === to.id && o.name === to.name) { if (w0) opts.push({ legs: walk0, start: t0, end: t0 + w0 }); continue; }
+    if (o.id === to.id) for (const rd of rides(o.id, o.name, to.name, t0 + w0, d)) opts.push({ legs: [...walk0, rd], start: rd.dep - w0, end: rd.arr });
+    else for (const x of XFER) {
+      const a = x[o.id], b = x[to.id], wx = walkMin(x.km);
+      const l1 = o.name === a ? [null] : rides(o.id, o.name, a, t0 + w0, d, 2);
+      for (const r1 of l1) {
+        const tA = r1 ? r1.arr : t0 + w0, r2 = b === to.name ? null : rides(to.id, b, to.name, tA + wx, d, 1)[0];
+        if (b !== to.name && !r2) continue;
+        const legs = [...walk0, ...(r1 ? [r1] : []), { type: 'walk', id: to.id, to: b, km: x.km, min: wx, xfer: true }, ...(r2 ? [r2] : [])];
+        opts.push({ legs, start: (r1 ? r1.dep : tA) - w0, end: r2 ? r2.arr : tA + wx });
+      }
+    }
+  }
+  const seen = new Set();
+  return opts.sort((a, b) => a.end - b.end || b.start - a.start).filter((o) => { const k = o.legs.filter((l) => l.type === 'ride').map((l) => l.id + l.k + l.dir).join(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 3);
+}
+const legChip = (l) => (l.type === 'walk' ? `<span class="lc w">🚶 ${l.min}</span>` : `<span class="tag" style="background:${COLOR[l.id]};min-width:0">${l.id === 'TER' ? 'TER' : esc(l.mission)}</span>`);
+function routeHTML() {
+  const r = route, d = now(), opts = (r.opts = plan(r, d)), t = dakarMin(d);
+  const fromName = r.from ? r.from.name : lastPos && geo !== 'denied' ? 'Ma position' : 'Départ à choisir';
+  let html = `<div class="rh"><div class="rt"><span>${esc(fromName)}</span><b>→ ${esc(r.to.name)}</b></div><button class="press rx" id="rclose" aria-label="Fermer l’itinéraire">✕</button></div>`;
+  if (!opts.length) return html + `<div class="empty">${r.from && r.from.name === r.to.name ? 'Tu es déjà à cette gare.' : 'Plus de trajet possible aujourd’hui.'}</div>`;
+  if (selOpt == null) {
+    html += opts.map((o, i) => { const rd = o.legs.find((l) => l.type === 'ride');
+      return `<div class="opt press" data-o="${i}"><div class="ot"><b>${clock2(o.start)} → ${clock2(o.end)}</b><span>${Math.round(o.end - o.start)} min</span></div>
+      <div class="oc">${o.legs.map(legChip).join('<i>›</i>')}</div>
+      <small>${rd ? `Départ de ${esc(rd.from)} ${rd.dep - t < 1 ? 'maintenant' : 'dans ' + fmtMinTxt(Math.round(rd.dep - t))} · 🕒 prévu` : 'À pied'}</small></div>`; }).join('');
+    return html + '<p class="note">Horaires prévus d’après les grilles officielles · marche à 4,5 km/h.</p>';
+  }
+  const o = opts[Math.min(selOpt, opts.length - 1)]; let tt = o.start;
+  html += `<button class="press back" id="rback">‹ Autres départs</button><div class="tl">`;
+  for (const l of o.legs) {
+    if (l.type === 'walk') { html += `<div class="st w"><span class="dot"></span><div><b>${l.xfer ? 'Correspondance à pied' : 'Marcher'} jusqu’à ${esc(l.to)}</b><small>${fmtD(l.km)} · ${l.min} min${l.xfer ? ' · ' + (l.id === 'BRT' ? 'station BRT' : 'gare TER') : ''}</small></div><span class="tm">${clock2(tt)}</span></div>`; tt += l.min; continue; }
+    const key = l.id + '-' + l.dir + '-' + l.k, live = lastList.some((v) => v.key === key);
+    html += `<div class="st r" style="--lc:${COLOR[l.id]}"><span class="dot"></span><div><b>${esc(l.from)}</b><small><b style="color:${COLOR[l.id]}">${l.id === 'TER' ? 'TER' : 'BRT ' + esc(l.mission)}</b> · direction ${esc(l.term)} · ${l.stops} arrêt${l.stops > 1 ? 's' : ''} · ${Math.round(l.arr - l.dep)} min</small>
+      <button class="press fol" data-fk="${key}" ${live ? '' : 'disabled'}>${live ? '◎ Suivre ce ' + (l.id === 'TER' ? 'train' : 'bus') : 'Pas encore parti'}</button></div><span class="tm">${clock2(l.dep)}</span></div>
+      <div class="st e" style="--lc:${COLOR[l.id]}"><span class="dot"></span><div><b>${esc(l.to)}</b><small>descendre ici</small></div><span class="tm">${clock2(l.arr)}</span></div>`;
+    tt = l.arr;
+  }
+  return html + `<div class="st f"><span class="dot"></span><div><b>Arrivée · ${esc(r.to.name)}</b><small>🕒 horaires prévus</small></div><span class="tm">${clock2(o.end)}</span></div></div>`;
+}
+/** Trace l'itinéraire choisi (ou le premier) sur la carte : trajets en couleur de ligne, marche en pointillés. */
+function drawRoute() {
+  const src = map.getSource('route'); if (!src) return;
+  if (!route || !route.opts || !route.opts.length) { src.setData({ type: 'FeatureCollection', features: [] }); return; }
+  const o = route.opts[selOpt ?? 0], f = [], pts = [];
+  let cur = route.from ? stLL(route.from.id, route.from.name) : lastPos;
+  for (const l of o.legs) {
+    if (l.type === 'walk') { const toLL = stLL(l.id, l.to); if (cur) f.push({ type: 'Feature', properties: { k: 'walk' }, geometry: { type: 'LineString', coordinates: [cur, toLL] } }); cur = toLL; pts.push(toLL); continue; }
+    const c = []; const n = Math.max(2, Math.ceil(Math.abs(l.tk - l.fk) / 0.05));
+    for (let i = 0; i <= n; i++) c.push(onTrack(l.id, l.dir, l.fk + ((l.tk - l.fk) * i) / n).ll);
+    f.push({ type: 'Feature', properties: { k: 'ride', c: COLOR[l.id] }, geometry: { type: 'LineString', coordinates: c } }); pts.push(...c); cur = c[c.length - 1];
+  }
+  const a = route.from ? stLL(route.from.id, route.from.name) : lastPos; if (a) { pts.push(a); f.push({ type: 'Feature', properties: { k: 'a' }, geometry: { type: 'Point', coordinates: a } }); }
+  f.push({ type: 'Feature', properties: { k: 'b' }, geometry: { type: 'Point', coordinates: stLL(route.to.id, route.to.name) } });
+  src.setData({ type: 'FeatureCollection', features: f });
+  if (pts.length) { const bb = pts.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [180, 90, -180, -90]);
+    map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 140, bottom: Math.min(innerHeight * 0.62, h) + 110, left: 40, right: 70 }, pitch: 35, duration: 1200, maxZoom: 15.5 }); }
+}
+function setRoute(r) { route = r; selOpt = null; pickFor = 'to'; selStation = null; $('#q').placeholder = 'Où allez-vous ?'; renderSheet(); setH(snaps()[1], true); drawRoute(); }
+function clearRoute() { route = null; selOpt = null; renderSheet(); drawRoute(); setH(snaps()[0], true); }
+/* Position : demandée à l'ouverture. Acceptée → gare la plus proche et ses prochains départs ; refusée → tout se saisit à la main. */
+function gotPos(p) {
+  lastPos = [p.coords.longitude, p.coords.latitude]; const n = nearest(lastPos); geo = n && n.d <= NEAR_MAX ? 'ok' : 'far';
+  if (!posMk) { const el = document.createElement('div'); el.className = 'me'; posMk = new mapboxgl.Marker({ element: el }).setLngLat(lastPos).addTo(map); } else posMk.setLngLat(lastPos);
+  if (!route && !selStation && !qFocus) { renderSheet(); setH(snaps()[0], true); }
+}
+function initGeo() {
+  if (!navigator.geolocation) { geo = 'denied'; renderSheet(); return; }
+  const ask = () => navigator.geolocation.getCurrentPosition(gotPos, () => { geo = 'denied'; if (!route && !selStation) { renderSheet(); setH(snaps()[0], true); } }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  ask(); setInterval(() => { if (geo === 'ok' || geo === 'far') navigator.geolocation.getCurrentPosition(gotPos, () => {}, { maximumAge: 30000, timeout: 10000 }); }, 60000);
+}
+function homeHTML() {
+  if (geo === 'ok') {
+    const n = nearest(lastPos), deps = depsOf(n.id, n.name);
+    return `<div class="sec"><span>🎯 Près de vous · ${esc(n.name)}</span><span style="color:${COLOR[n.id]}">${fmtD(n.d)} · ${walkMin(n.d)} min à pied</span></div>` +
+      (deps.length ? deps.map((x) => `<div class="dep press" data-dest="${x.line}|${esc(x.to)}"><span class="tag" style="background:${COLOR[x.line]}">${esc(x.line === 'TER' ? 'TER' : x.n.mission)}</span><span class="to">→ ${esc(x.to)}<small>${esc(n.name)} · à ${clock2(x.n.at)} · 🕒 prévu</small></span><span class="min ${x.n.inMin > 6 ? 'later' : ''}">${fmtMin(x.n.inMin)}</span></div>`).join('') : '<div class="empty">Plus de départ aujourd’hui.</div>');
+  }
+  if (geo === 'far') { const n = nearest(lastPos); return `<div class="empty">Tu es à ${fmtD(n.d)} de la gare la plus proche (${esc(n.name)}). Choisis ton départ et ta destination.</div>`; }
+  if (geo === 'denied') return '<div class="empty">Position non partagée : choisis ton départ et ta destination.</div>';
+  return '';
+}
 function depsOf(line, name) {
   const L = LINES[line], d = now(), out = [];
   for (const dir of ['out', 'back']) { const n = nextShown(line, name, dir, d); if (n) out.push({ line, dir, n, to: n.name.split('→').pop().trim() }); }
@@ -988,19 +1126,20 @@ function renderSheet() {
   }
   if (qFocus) {
     // Avant de taper : la gare la plus proche (si on connaît la position) et les gares récentes.
-    let html = '';
+    let html = pickFor === 'from' && route ? `<div class="step">Destination : <b>${esc(route.to.name)}</b> · d’où pars-tu ?</div>` : '';
     if (lastPos) { let b = null, bd = 1e9; for (const id of ['TER', 'BRT']) for (const st of LINES[id].stations) { const p = onTrack(id, 'out', st.km).ll, d = dist(p, lastPos); if (d < bd) { bd = d; b = [id, st.name]; } }
       if (b) html += '<div class="sec"><span>À proximité</span></div>' + row(b[0], esc(b[1]), (bd < 1 ? Math.round(bd * 1000) + ' m' : bd.toFixed(1) + ' km') + ' · ' + nx(b[0], b[1]), '🎯', b[1]); }
-    const rec = store.get('n.recent', []).filter((r) => LINES[r[0]] && LINES[r[0]].stations.some((x) => x.name === r[1]));
+    const rec = store.get('n.recent', []).filter((r) => LINES[r[0]] && LINES[r[0]].stations.some((x) => x.name === r[1]) && !(pickFor === 'from' && route && route.to.name === r[1]));
     if (rec.length) html += '<div class="sec"><span>Récents</span></div>' + rec.slice(0, 3).map(([id, n]) => row(id, esc(n), (id === 'TER' ? 'Gare TER' : 'Station BRT') + ' · ' + nx(id, n), '🕘', n)).join('');
     // Puis toutes les gares desservies, ligne par ligne (dans l'ordre du trajet), avec le prochain passage.
     for (const id of ['TER', 'BRT']) if (shown(id)) html += `<div class="sec"><span>${id === 'TER' ? 'Gares du TER' : 'Stations du BRT'}</span><span style="color:${COLOR[id]}">${LINES[id].stations.length}</span></div>` + LINES[id].stations.map((st) => row(id, esc(st.name), nx(id, st.name), null, st.name)).join('');
     $('#sbody').innerHTML = html;
     return;
   }
-  if (!selStation) { $('#sbody').innerHTML = ''; return; }
+  if (route) { $('#sbody').innerHTML = routeHTML(); return; }
+  if (!selStation) { $('#sbody').innerHTML = homeHTML(); return; }
   const { line, name } = selStation, deps = depsOf(line, name);
-  $('#sbody').innerHTML = `<div class="sec"><span>📍 ${esc(name)} <button class="press" id="unsel" aria-label="Fermer" style="margin-left:6px;width:22px;height:22px;border-radius:50%;background:var(--line);font-size:11px;font-weight:800">✕</button></span><span style="color:${COLOR[line]}">${line === 'TER' ? 'Gare TER' : 'Station BRT'} · <span class="frb plan" style="padding:2px 7px">🕒 prévu</span></span></div>` +
+  $('#sbody').innerHTML = `<div class="sec"><span>📍 ${esc(name)} <button class="press" id="unsel" aria-label="Fermer" style="margin-left:6px;width:22px;height:22px;border-radius:50%;background:var(--line);font-size:11px;font-weight:800">✕</button></span><span style="color:${COLOR[line]}">${line === 'TER' ? 'Gare TER' : 'Station BRT'} · <span class="frb plan" style="padding:2px 7px">🕒 prévu</span></span></div><button class="press go2" data-st="${line}|${esc(name)}">🧭 Y aller</button>` +
     (deps.length ? deps.map((x) => `<div class="dep"><span class="tag" style="background:${COLOR[x.line]}">${esc(x.line === 'TER' ? 'TER' : x.n.mission)}</span><span class="to">→ ${esc(x.to)}<small>${x.n.inMin > 0 ? esc(name) + ' · à ' + clock2(x.n.at) : 'À quai à ' + esc(name)} · 🕒 prévu</small></span><span class="min ${x.n.inMin > 6 ? 'later' : ''}">${fmtMin(x.n.inMin)}</span></div>`).join('')
       : '<div class="empty">Plus de départ aujourd’hui.</div>');
 }
@@ -1009,7 +1148,7 @@ let qFocus = false;
 $('#q').addEventListener('focus', () => { qFocus = true; setH(snaps()[1], true); renderSheet();
   // Position seulement si déjà autorisée (pas de demande surprise en tapant dans la recherche).
   try { navigator.permissions.query({ name: 'geolocation' }).then((r) => { if (r.state === 'granted') navigator.geolocation.getCurrentPosition((p) => { lastPos = [p.coords.longitude, p.coords.latitude]; if (qFocus && !$('#q').value) renderSheet(); }); }).catch(() => {}); } catch {} });
-$('#q').addEventListener('blur', () => setTimeout(() => { qFocus = false; if (!$('#q').value) renderSheet(); }, 250));
+$('#q').addEventListener('blur', () => setTimeout(() => { if (document.activeElement === $('#q')) return; qFocus = false; if (!$('#q').value) renderSheet(); }, 250));
 // iPhone (appli sur l'écran d'accueil) : après le clavier, la page peut rester décalée ou rétrécie et laisser une bande noire en bas.
 let lastWH = '';
 const unshift = () => { if (window.scrollY || document.body.scrollTop) { window.scrollTo(0, 0); document.body.scrollTop = 0; } const wh = innerWidth + 'x' + innerHeight; if (wh !== lastWH) { lastWH = wh; map.resize(); setH(h, false); } };
@@ -1017,8 +1156,21 @@ document.addEventListener('focusout', () => setTimeout(unshift, 120));
 if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (Math.abs(visualViewport.height - innerHeight) < 40) unshift(); });
 window.addEventListener('resize', () => setTimeout(unshift, 60));
 $('#sbody').addEventListener('click', (e) => { if (e.target.closest('#unsel')) { selStation = null; renderSheet(); setH(snaps()[0], true); return; } });
-$('#sbody').addEventListener('click', (e) => { const r = e.target.closest('[data-st]'); if (!r) return; const [id, n] = r.dataset.st.split('|'); $('#q').value = ''; $('#q').blur(); pickStation(id, n, true); });
+$('#sbody').addEventListener('click', (e) => {
+  if (e.target.closest('#rclose')) return clearRoute();
+  if (e.target.closest('#rback')) { selOpt = null; renderSheet(); drawRoute(); return; }
+  const fo = e.target.closest('.fol'); if (fo) { if (!fo.disabled) { openVeh(fo.dataset.fk); setFollow(true, 2); } return; }
+  const op = e.target.closest('[data-o]'); if (op) { selOpt = Number(op.dataset.o); renderSheet(); drawRoute(); return; }
+  const de = e.target.closest('[data-dest]'); if (de) { const nn = nearest(lastPos); pickStation(nn.id, nn.name, true); return; }
+  const r = e.target.closest('[data-st]'); if (!r) return; const [id, n] = r.dataset.st.split('|'); $('#q').value = '';
+  store.set('n.recent', [[id, n], ...store.get('n.recent', []).filter((x) => x[0] !== id || x[1] !== n)].slice(0, 4));
+  // Recherche = destination. Avec la position, l'itinéraire part de la gare la plus proche ; sans, on demande le départ.
+  if (pickFor === 'from' && route) { $('#q').blur(); setRoute({ from: { id, name: n }, to: route.to }); return; }
+  if (geo === 'ok') { $('#q').blur(); setRoute({ from: null, to: { id, name: n } }); return; }
+  route = { from: null, to: { id, name: n } }; pickFor = 'from'; $('#q').placeholder = 'D’où partez-vous ?'; renderSheet(); $('#q').focus();
+});
 function pickStation(line, name, fly) {
+  if (route) { route = null; selOpt = null; drawRoute(); }
   store.set('n.recent', [[line, name], ...store.get('n.recent', []).filter((r) => r[0] !== line || r[1] !== name)].slice(0, 4));
   selStation = { line, name }; store.set('n.station', selStation); renderSheet(); closeVeh(); setH(snaps()[1], true);
   if (fly) { const s = LINES[line].stations.find((x) => x.name === name); if (s) map.flyTo({ center: onTrack(line, 'out', s.km).ll, zoom: 16, pitch: 60, duration: 1600 }); }
@@ -1027,7 +1179,7 @@ setInterval(() => { if (!$('#q').value) renderSheet(); if (selVeh) renderVeh(); 
 renderSheet();
 // Feuille à crans
 // Deux états : aperçu (recherche + prochain départ, la carte reste presque entière) et détails (tous les départs).
-const sh = $('#sheet'), snaps = () => [selStation ? 146 : 78, Math.min(560, Math.round(innerHeight * 0.6))]; let h = 146, sy = null, h0 = 0;
+const sh = $('#sheet'), snaps = () => [route ? 330 : selStation ? 146 : geo === 'ok' ? 250 : geo === 'far' || geo === 'denied' ? 132 : 78, Math.min(560, Math.round(innerHeight * 0.6))]; let h = 146, sy = null, h0 = 0;
 const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; sh.classList.toggle('peek', v < 200); document.documentElement.style.setProperty('--sh', v + 'px'); padMap(v); };
 setH(snaps()[0], true);
 sh.addEventListener('pointerdown', (e) => { if (e.target.closest('input') || (e.target.closest('.body') && h > 200)) return; sy = e.clientY; h0 = h; sh.setPointerCapture(e.pointerId); });
@@ -1128,17 +1280,9 @@ $('#tfrom').innerHTML = '<option value="">Départ…</option>' + opts; $('#tto')
 $('#tfrom').onchange = $('#tto').onchange = renderTrajets;
 function renderTrajets() {
   const a = $('#tfrom').value, b = $('#tto').value;
-  if (!a || !b) { $('#tres').innerHTML = '<div class="empty" style="padding:14px">Choisis une gare de départ et une d’arrivée.</div>'; return; }
+  if (!a || !b) { $('#tres').innerHTML = '<div class="empty" style="padding:14px">Choisis une gare de départ et une d’arrivée : l’itinéraire s’affiche sur la carte, avec les correspondances TER ↔ BRT.</div>'; return; }
   const [la, na] = a.split('|'), [lb, nb] = b.split('|');
-  if (la !== lb) { $('#tres').innerHTML = '<div class="empty" style="padding:14px">Pas de trajet direct entre le TER et le BRT : correspondance à prévoir.</div>'; return; }
-  const L = LINES[la], sa = L.stations.find((s) => s.name === na), sb = L.stations.find((s) => s.name === nb), t = dakarMin(now());
-  if (!sa || !sb || sa === sb) { $('#tres').innerHTML = '<div class="empty" style="padding:14px">Choisis deux gares différentes.</div>'; return; }
-  const dir = sb.km > sa.km ? 'out' : 'back', res = [];
-  for (const tr of trips(L, dir, now())) { if (!serves(tr, sa) || !serves(tr, sb) || !covers(tr, sa.km) || !covers(tr, sb.km)) continue;
-    if (Math.min(tr.from, tr.to) > Math.min(sa.km, sb.km) + 1e-6) continue;
-    const dep = tr.at(sa.km); if (dep < t - 0.5) continue; res.push({ dep, arr: tr.at(sb.km), tr }); if (res.length >= 5) break; }
-  $('#tres').innerHTML = res.length ? res.map((x) => `<div class="row"><span class="tag" style="background:${COLOR[la]}">${esc(la === 'TER' ? 'TER' : x.tr.m.id)}</span><span class="nm">${clock2(x.dep)} → ${clock2(x.arr)}<small>${Math.round(x.arr - x.dep)} min · ${esc(tripName(L, x.tr))}</small></span><span class="min" style="font-size:17px">${Math.max(0, Math.ceil(x.dep - t))}<small> min</small></span></div>`).join('')
-    : '<div class="empty" style="padding:14px">Plus de trajet direct aujourd’hui.</div>';
+  $('#tfrom').value = ''; $('#tto').value = ''; $('#nav button[data-v=carte]').click(); setRoute({ from: { id: la, name: na }, to: { id: lb, name: nb } });
 }
 /* ---- Réglages ---- */
 const S = Object.assign({ bstyle: 'auto', lod: 'auto', veh: true, tilt: true, ppl: true, sat: false, wx: true, poi: true, calm: false, big: false, hc: false }, store.get('n.set', {}));
@@ -1224,6 +1368,7 @@ $$('[data-ms]').forEach((b) => { b.classList.toggle('on', missions.has(b.dataset
   if (!missions.size) modes.delete('BRT'); else modes.add('BRT'); store.set('n.miss', [...missions]);
   $$('[data-ms]').forEach((x) => x.classList.toggle('on', missions.has(x.dataset.ms))); applyFilter(); }; });
 loadWx(); if (flat) map.setPitch(0);
+initGeo();
 $$('.xp').forEach((r) => (r.onclick = () => { const b = $('#x-' + r.dataset.x), o = !b.classList.contains('open'); b.classList.toggle('open', o); r.classList.toggle('open', o); }));
 document.addEventListener('click', (e) => { if (e.target.closest('#bstyle,#ambr,[data-m],[data-ms]')) setTimeout(applyA11y, 0); });
 applyA11y();
