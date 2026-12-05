@@ -632,6 +632,7 @@ function addPlat(key, c, h, side, a0, a1, l0, l1, edge, exit, z, N, doors) {
   const ppl = [], n0 = PLAT.length;
   for (let i = 0; i < N; i++) { const r = (k) => rnd(n0 * 97 + i, k); ppl.push({ a: a0 + (a1 - a0) * r(1), l: side * (l0 + (l1 - l0) * r(2)), turn: (r(3) - 0.5) * 70, col: PCOL[(i + n0) % PCOL.length], skin: PSKIN[(i * 3 + n0) % PSKIN.length] }); }
   // Au chargement, chaque quai est déjà plus ou moins rempli.
+  if (key === 'TER|Dakar|back' || key === 'TER|AIBD|out') N = 0, ppl.length = 0;
   PLAT.push({ key, c, h, side, edge: side * edge, exit: [exit[0], side * exit[1]], z, ppl, doors, dep: Date.now() - rnd(n0, 9) * 240000, st: null });
 }
 const DOORS = { TER: [-31.5, -22.5, -13.5, -4.5, 4.5, 13.5, 22.5, 31.5], BRT: [-7.5, -2.5, 2.5, 7.5] };
@@ -716,7 +717,7 @@ function cars3d(vs) {
     out.push({ type: 'Feature', properties: { model, rot: p.brg + ROT_OFF + flip, s: sc }, geometry: { type: 'Point', coordinates: p.ll } });
   }
   return { type: 'FeatureCollection', features: out };
-} window.__map = map; window.__veh = () => lastList; window.__onTrack = (...a) => onTrack(...a); window.__real = () => REAL; window.__plat = () => PLAT;
+} window.__map = map; window.__veh = () => lastList; window.__onTrack = (...a) => onTrack(...a); window.__real = () => REAL; window.__plat = () => PLAT; if (location.hostname === "localhost") window.__ev = (s) => eval(s);
 const zcls = () => { const z = map.getZoom(), el = $('#v-carte'); el.classList.toggle('z0', z < 12.3); el.classList.toggle('z1', z >= 12.3 && z < 14.2); el.classList.toggle('z3', z >= Z3D); };
 map.on('zoom', zcls);
 map.on('style.load', () => {
@@ -752,7 +753,20 @@ setTimeout(() => $('#boot').classList.add('gone'), 6000);
 const applyFilter = () => { if (!map.getLayer('line')) return; const f = ['in', ['get', 'id'], ['literal', ['TER', 'BRT'].filter(shown)]]; for (const l of ['line-case', 'line', 'st', 'st-label']) map.setFilter(l, f); };
 /* ---- Véhicules : marqueurs collés à la carte, recalculés à chaque image ---- */
 const markers = new Map();
-function vehicles() { const d = now(), out = []; for (const id of ['TER', 'BRT']) if (shown(id)) for (const v of liveVehicles(id, [], d)) out.push(v); return out; }
+/* Au terminus, la rame est à quai avant de partir (embarquement) et y reste un peu après l'arrivée (descente). */
+const LAY = { TER: [5, 1.5], BRT: [2, 1] }; // minutes avant le départ, après l'arrivée
+function layovers(id, d) {
+  const L = LINES[id], t = dakarMin(d), out = [], stAt = (km) => L.stations.find((s) => Math.abs(s.km - km) < 0.05);
+  for (const dir of ['out', 'back']) for (const tr of trips(L, dir, d)) {
+    const sign = tr.to > tr.from ? 1 : -1, end = tr.start + travel(L, tr.from, tr.to, tr.m), base = { id, dir, k: tr.k, key: id + '-' + dir + '-' + tr.k, sign, rep: false, lvl: { lv: 'E', off: 0 }, mission: tr.m.id, name: tripName(L, tr), term: stAt(tr.to)?.name };
+    if (t >= tr.start - LAY[id][0] && t < tr.start) {
+      const nx = L.stations.filter((s) => serves(tr, s) && sign * (s.km - tr.from) > 0.02).sort((a, b) => sign * (a.km - b.km))[0];
+      out.push({ ...base, km: tr.from, here: stAt(tr.from)?.name, wait: Math.ceil(tr.start - t), next: nx && { name: nx.name, inMin: Math.ceil(tr.at(nx.km) - t) } });
+    } else if (t > end && t <= end + LAY[id][1]) out.push({ ...base, km: tr.to, here: stAt(tr.to)?.name, next: null, done: true });
+  }
+  return out;
+}
+function vehicles() { const d = now(), out = []; for (const id of ['TER', 'BRT']) if (shown(id)) out.push(...liveVehicles(id, [], d), ...layovers(id, d)); return out; }
 let lastList = [], lastT = 0, pplT = 0, pplOn = false;
 function frame(ts) {
   if (!ready && ts - lastT > 1000) { lastT = ts; $('#nlive').textContent = vehicles().length; }
@@ -799,12 +813,19 @@ function renderSheet() {
   }
   const { line, name } = selStation, deps = depsOf(line, name);
   $('#sbody').innerHTML = `<div class="sec"><span>📍 ${esc(name)}</span><span style="color:${COLOR[line]}">${line === 'TER' ? 'Gare TER' : 'Station BRT'}</span></div>` +
-    (deps.length ? deps.map((x) => `<div class="dep"><span class="tag" style="background:${COLOR[x.line]}">${esc(x.line === 'TER' ? 'TER' : x.n.mission)}</span><span class="to">→ ${esc(x.to)}<small>Départ ${esc(x.n.name.split(' ')[1] || '')}${x.n.inMin > 0 ? ' · ' + clock2(x.n.at) + ' ici' : ''}</small></span><span class="min ${x.n.inMin > 6 ? 'later' : ''}">${fmtMin(x.n.inMin)}</span></div>`).join('')
+    (deps.length ? deps.map((x) => `<div class="dep"><span class="tag" style="background:${COLOR[x.line]}">${esc(x.line === 'TER' ? 'TER' : x.n.mission)}</span><span class="to">→ ${esc(x.to)}<small>${x.n.inMin > 0 ? 'À ' + esc(name) + ' à ' + clock2(x.n.at) : 'À quai à ' + esc(name)}</small></span><span class="min ${x.n.inMin > 6 ? 'later' : ''}">${fmtMin(x.n.inMin)}</span></div>`).join('')
       : '<div class="empty">Plus de départ aujourd’hui.</div>');
 }
 $('#q').addEventListener('input', renderSheet);
 $('#q').addEventListener('focus', () => setH(snaps()[2], true));
 $('#sbody').addEventListener('click', (e) => { const r = e.target.closest('[data-st]'); if (!r) return; const [id, n] = r.dataset.st.split('|'); $('#q').value = ''; $('#q').blur(); pickStation(id, n, true); });
+// En zoomant sur une gare ou une station, la feuille affiche ses passages : ce qu'on lit correspond à ce qu'on voit.
+map.on('moveend', () => {
+  if (map.getZoom() < 15.5 || $('#q').value.trim()) return;
+  const c = map.getCenter(), p = [c.lng, c.lat]; let best = null, bd = 300;
+  for (const [line, keys] of [['TER', ['TER']], ['BRT', ['BRT', 'BRT_back']]]) for (const k of keys) for (const st of REAL.lines[k].stops) { const d = dist(p, [st.lng, st.lat]); if (d < bd) { bd = d; best = { line, name: ALIAS[st.name] || st.name }; } }
+  if (best && LINES[best.line].stations.some((x) => x.name === best.name) && (best.line !== selStation.line || best.name !== selStation.name)) { selStation = best; store.set('n.station', best); renderSheet(); }
+});
 function pickStation(line, name, fly) {
   selStation = { line, name }; store.set('n.station', selStation); renderSheet(); closeVeh(); setH(snaps()[1], true);
   if (fly) { const s = LINES[line].stations.find((x) => x.name === name); if (s) map.flyTo({ center: onTrack(line, 'out', s.km).ll, zoom: 16, pitch: 60, duration: 1600 }); }
