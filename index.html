@@ -649,11 +649,11 @@ function people(vs, now) {
     const v = at.get(P.key);
     if (v && !P.st) P.st = { arr: now, n: Math.min(P.ppl.length, Math.ceil((P.ppl.length * (now - P.dep)) / 240000)) };
     if (!v && P.st) { P.st = null; P.dep = now; }
-    if (dist([cen.lng, cen.lat], P.c) > 450) continue;
+    if (dist([cen.lng, cen.lat], P.c) > 0.45) continue;
     const cl = Math.cos((P.c[1] * Math.PI) / 180), hr = (P.h * Math.PI) / 180, fx = Math.sin(hr), fy = Math.cos(hr);
     // pose : 's' debout, ou l'une des 6 poses du pas, calée sur la distance parcourue (1,4 m par cycle) : les pieds ne glissent pas.
     const put = (p, a, l, yaw, walked) => {
-      const e = a * fx - l * fy, n = a * fy + l * fx, ll = [P.c[0] + e / (111320 * cl), P.c[1] + n / 111320], rot = P.h + ROT_OFF + yaw;
+      const e = a * fx - l * fy, n = a * fy + l * fx, ll = [P.c[0] + e / (111320 * cl), P.c[1] + n / 111320], rot = P.h + ROT_OFF + yaw + 180; // le devant du personnage est son y local
       const pose = walked == null ? 's' : Math.floor(((walked / 1.4) % 1) * 6), g = { type: 'Point', coordinates: ll };
       for (const [pt, col] of [['lo', p.lo], ['up', p.up], ['sk', p.skin]]) f.push({ type: 'Feature', properties: { model: 'p-' + p.ty + '-' + pt + '-' + pose, rot, col, z: P.z }, geometry: g });
     };
@@ -668,16 +668,31 @@ function people(vs, now) {
       }
       return false;
     };
-    const face = P.side > 0 ? 180 : 0, N = P.ppl.length, doors = P.doors.map((d) => d * sc);
+    const face = P.side > 0 ? 180 : 0, N = P.ppl.length;
+    // Portes : comptées depuis le milieu réel du véhicule (décalé au terminus pour qu'il tienne en entier sur la voie).
+    let mid = 0;
+    if (v) { const half = (CARS[v.id].length / 2) * CAR_LEN[v.id] * sc / 1000, q = onTrack(v.id, v.dir, Math.max(half, Math.min(LINES[v.id].lengthKm - half, v.km))).ll; mid = (q[0] - P.c[0]) * 111320 * cl * fx + (q[1] - P.c[1]) * 111320 * fy; }
+    const doors = P.doors.map((d) => mid + d * sc);
     if (P.st) {
       const e = (now - P.st.arr) / 1000;
       // Descente : quelques voyageurs sortent par les portes et partent vers la sortie.
       for (let i = 0; i < Math.min(8, doors.length + 2); i++) { const p = P.off[i], dA = doors[(i * 3 + 1) % doors.length]; walk(p, [[dA, P.edge], [dA, P.edge + (P.exit[1] - P.edge) * 0.6], P.exit], e - 1.5 - i * 0.8); }
-      // Montée : chacun rejoint la porte la plus proche puis entre, un par un.
-      P.ppl.slice(0, P.st.n).forEach((p, i) => {
-        const dA = doors.reduce((b, x) => (Math.abs(x - p.a) < Math.abs(b - p.a) ? x : b), doors[0]), t0 = 4 + rnd(i, 4) * 3, path = [[p.a, p.l], [dA, P.edge]];
-        if (e < t0) put(p, p.a, p.l, face + p.turn); else walk(p, path, e - t0);
-      });
+      // Montée : chacun rejoint la porte la plus proche, se range à côté (file de part et d'autre), attend que les
+      // descendants soient sortis, puis entre à son tour, un toutes les 1,5 s par porte.
+      if (!P.st.plan) {
+        const q = new Map();
+        P.st.plan = P.ppl.slice(0, P.st.n).map((p, i) => ({ p, i, di: doors.reduce((b, x, k) => (Math.abs(x - p.a) < Math.abs(doors[b] - p.a) ? k : b), 0) }))
+          .sort((x, y) => Math.abs(doors[x.di] - x.p.a) + Math.abs(x.p.l) - Math.abs(doors[y.di] - y.p.a) - Math.abs(y.p.l))
+          .map((r) => { const k = q.get(r.di) || 0; q.set(r.di, k + 1); return { ...r, k, t0: 2 + rnd(r.i, 4) * 2.5 }; });
+      }
+      for (const { p, di, k, t0 } of P.st.plan) {
+        const dA = doors[di], qA = dA + (k % 2 ? 1 : -1) * (0.9 + 0.45 * Math.floor(k / 2)), qL = P.edge + Math.sign(P.edge) * (0.5 + 0.25 * (k % 3));
+        const reach = t0 + Math.hypot(qA - p.a, qL - p.l) / SP, enter = Math.max(reach + 0.5, 7 + k * 1.5);
+        if (e < t0) put(p, p.a, p.l, face + p.turn);
+        else if (e < reach) walk(p, [[p.a, p.l], [qA, qL]], e - t0);
+        else if (e < enter) put(p, qA, qL, (Math.atan2(P.edge - qL, dA - qA) * 180) / Math.PI - 90); // tourné vers la porte
+        else walk(p, [[qA, qL], [dA, P.edge - Math.sign(P.edge) * 0.6]], e - enter);
+      }
     } else {
       // Attente : les voyageurs arrivent de la sortie et rejoignent leur place, face à la voie.
       const since = (now - P.dep) / 1000;
@@ -690,17 +705,29 @@ function people(vs, now) {
   return { type: 'FeatureCollection', features: f };
 }
 /** Une gare TER au milieu de ses deux arrêts (un par voie), une station BRT par sens, du côté de son quai. */
+/** Point le plus proche de p sur une polyligne. */
+function proj(cs, p) {
+  const k = Math.cos((p[1] * Math.PI) / 180); let best = cs[0], bd = 1e18;
+  for (let i = 0; i + 1 < cs.length; i++) {
+    const A = cs[i], B = cs[i + 1], ux = (B[0] - A[0]) * k, uy = B[1] - A[1], t = Math.max(0, Math.min(1, ((p[0] - A[0]) * k * ux + (p[1] - A[1]) * uy) / (ux * ux + uy * uy || 1e-18)));
+    const q = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t], d = ((q[0] - p[0]) * k) ** 2 + (q[1] - p[1]) ** 2; if (d < bd) { bd = d; best = q; }
+  }
+  return best;
+}
 function stations3d() {
   const fresh = !PLAT.length, f = [], L = REAL.lines, near = (c, p) => { let b = 0, bd = 1e9; for (let i = 0; i < c.length; i++) { const d = dist(c[i], p); if (d < bd) { bd = d; b = i; } } return b; };
   const hdg = (c, i) => { const a = c[Math.max(0, i - 1)], b = c[Math.min(c.length - 1, i + 1)]; return (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180) / Math.PI; };
   for (const s of L.TER.stops) {
     const o = L.TER_back.stops.find((x) => x.name === s.name); if (!o) continue;
-    const c = [(s.lng + o.lng) / 2, (s.lat + o.lat) / 2], i = near(L.TER.coords, [s.lng, s.lat]), h = hdg(L.TER.coords, i);
+    // Centre de la gare : à mi-chemin entre les deux voies réelles (les nœuds d'arrêt OSM peuvent être à côté des rails).
+    const m0 = [(s.lng + o.lng) / 2, (s.lat + o.lat) / 2], pa = proj(L.TER.coords, m0), pb = proj(L.TER_back.coords, m0);
+    const c = dist(pa, pb) < 0.012 ? [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2] : m0, i = near(L.TER.coords, c), h = hdg(L.TER.coords, i);
     const kind = s.name === 'Dakar' || s.name === 'AIBD' ? 'end' : TER_POLES_N.includes(s.name) ? 'pole' : 'halt';
     // Terminus : la tête de quai (butoirs) est du côté de la fin de ligne.
     f.push({ type: 'Feature', properties: { model: 'ter-st-' + kind, rot: h + ROT_OFF + (s.name === 'Dakar' ? 180 : 0) }, geometry: { type: 'Point', coordinates: c } });
     // Quais : celui de la voie aller est du côté de l'arrêt aller (à gauche ou à droite du milieu).
-    const r = (h * Math.PI) / 180, cl = Math.cos((c[1] * Math.PI) / 180), dx = (s.lng - c[0]) * cl, dy = s.lat - c[1], sd = -Math.cos(r) * dx + Math.sin(r) * dy > 0 ? 1 : -1;
+    const tp = pa, kx = Math.cos((c[1] * Math.PI) / 180);
+    const r = (h * Math.PI) / 180, cl = kx, dx = (tp[0] - c[0]) * cl, dy = tp[1] - c[1], sd = -Math.cos(r) * dx + Math.sin(r) * dy > 0 ? 1 : -1;
     const nm = ALIAS[s.name] || s.name, Nn = kind === 'halt' ? 16 : 24, ex = [kind === 'end' ? (s.name === 'Dakar' ? -40 : 40) : 25.2, 6.6];
     if (fresh) { addPlat('TER|' + nm + '|out', c, h, sd, -38, 38, 4.5, 5.7, 4.1, ex, 't', Nn, DOORS.TER); addPlat('TER|' + nm + '|back', c, h, -sd, -38, 38, 4.5, 5.7, 4.1, ex, 't', Nn, DOORS.TER); }
   }
@@ -722,7 +749,7 @@ const HALF_W = { TER: 1.55, BRT: 1.3 }, GRID = {}, gk = (x, y) => Math.floor(x *
 function grid(id, dir) {
   const k = id + dir; if (GRID[k]) return GRID[k];
   const c = TRACK[id][dir].c, g = new Map();
-  for (let i = 0; i + 1 < c.length; i++) { const n = Math.ceil(dist(c[i], c[i + 1]) / 40) + 1; for (let j = 0; j <= n; j++) { const x = c[i][0] + ((c[i + 1][0] - c[i][0]) * j) / n, y = c[i][1] + ((c[i + 1][1] - c[i][1]) * j) / n, key = gk(x, y); if (!g.has(key)) g.set(key, new Set()); g.get(key).add(i); } }
+  for (let i = 0; i + 1 < c.length; i++) { const n = Math.ceil((dist(c[i], c[i + 1]) * 1000) / 40) + 1; for (let j = 0; j <= n; j++) { const x = c[i][0] + ((c[i + 1][0] - c[i][0]) * j) / n, y = c[i][1] + ((c[i + 1][1] - c[i][1]) * j) / n, key = gk(x, y); if (!g.has(key)) g.set(key, new Set()); g.get(key).add(i); } }
   return (GRID[k] = { c, g });
 }
 function apart(id, dir, ll, brg, sc) {
@@ -741,7 +768,7 @@ function apart(id, dir, ll, brg, sc) {
 function cars3d(vs) {
   const z = map.getZoom(), sc = vScale(z), out = [];
   for (const v of vs) for (const [model, i, flip] of CARS[v.id]) {
-    const km = v.km - v.sign * ((i - CARS[v.id].length / 2) * CAR_LEN[v.id] * sc) / 1000, p = onTrack(v.id, v.dir, km);
+    const half = (CARS[v.id].length / 2) * CAR_LEN[v.id] * sc / 1000, kc = Math.max(half, Math.min(LINES[v.id].lengthKm - half, v.km)), km = kc - v.sign * ((i - CARS[v.id].length / 2) * CAR_LEN[v.id] * sc) / 1000, p = onTrack(v.id, v.dir, km);
     out.push({ type: 'Feature', properties: { model, rot: p.brg + ROT_OFF + flip, s: sc }, geometry: { type: 'Point', coordinates: apart(v.id, v.dir, p.ll, p.brg, sc) } });
   }
   return { type: 'FeatureCollection', features: out };
@@ -793,7 +820,21 @@ function layovers(id, d) {
   }
   return out;
 }
-function vehicles() { const d = now(), out = []; for (const id of ['TER', 'BRT']) if (shown(id)) out.push(...liveVehicles(id, [], d), ...layovers(id, d)); return out; }
+function vehicles() {
+  const d = now(), out = [];
+  for (const id of ['TER', 'BRT']) if (shown(id)) {
+    const vs = [...liveVehicles(id, [], d), ...layovers(id, d)];
+    // Deux missions dans le même sens (B1 rattrapé par le B2 semi-express) : le suiveur reste derrière, à distance, au lieu de se superposer.
+    const gap = (CARS[id].length * CAR_LEN[id] + 6) / 1000;
+    for (const dir of ['out', 'back']) {
+      const g = vs.filter((v) => v.dir === dir);
+      g.sort((a, b) => a.sign * (b.km - a.km)); // le plus avancé d'abord
+      for (let i = 1; i < g.length; i++) { const lead = g[i - 1], v = g[i]; if (v.sign * (lead.km - v.km) < gap) v.km = lead.km - v.sign * gap; }
+    }
+    out.push(...vs);
+  }
+  return out;
+}
 let lastList = [], lastT = 0, pplT = 0, pplOn = false;
 function frame(ts) {
   if (!ready && ts - lastT > 1000) { lastT = ts; $('#nlive').textContent = vehicles().length; }
@@ -849,7 +890,7 @@ $('#sbody').addEventListener('click', (e) => { const r = e.target.closest('[data
 // En zoomant sur une gare ou une station, la feuille affiche ses passages : ce qu'on lit correspond à ce qu'on voit.
 map.on('moveend', () => {
   if (map.getZoom() < 15.5 || $('#q').value.trim()) return;
-  const c = map.getCenter(), p = [c.lng, c.lat]; let best = null, bd = 300;
+  const c = map.getCenter(), p = [c.lng, c.lat]; let best = null, bd = 0.3;
   for (const [line, keys] of [['TER', ['TER']], ['BRT', ['BRT', 'BRT_back']]]) for (const k of keys) for (const st of REAL.lines[k].stops) { const d = dist(p, [st.lng, st.lat]); if (d < bd) { bd = d; best = { line, name: ALIAS[st.name] || st.name }; } }
   if (best && LINES[best.line].stations.some((x) => x.name === best.name) && (best.line !== selStation.line || best.name !== selStation.name)) { selStation = best; store.set('n.station', best); renderSheet(); }
 });
