@@ -149,6 +149,7 @@ mark{background:rgba(0,166,81,.2);color:inherit;border-radius:4px;padding:0 1px}
 .frb.plan{background:rgba(120,128,142,.15);color:var(--sub)}.frb.live{background:rgba(22,163,74,.14);color:#0E8A43}.frb.old{background:rgba(245,158,11,.16);color:#B45309}
 .frb.live i{width:7px;height:7px;border-radius:50%;background:#16A34A;box-shadow:0 0 0 3px rgba(22,163,74,.2)}
 .leg .row{align-items:flex-start}
+.gst{align-items:flex-start}.gst .tag{margin-top:2px}.gd{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;margin-top:4px}.gd b{font-weight:700}.gd span{color:var(--terT);font-weight:800;white-space:nowrap}.gd span.later{color:var(--sub);font-weight:700}
 .xv{margin-left:auto;color:var(--sub);font-weight:600;font-size:15px;white-space:nowrap}.chev{color:var(--sub);font-weight:700;transition:transform .25s}.xp.open .chev{transform:rotate(90deg)}
 .xpb{display:none;padding:4px 12px 12px;border-top:.5px solid var(--line)}.xpb.open{display:block}.xpb .lbar{margin:8px 0 0}.xpb .ambr{padding:6px 0;background:none}.xpb .bldc{margin-top:8px}.xpb .bldc button{background:var(--bg)}.xpb .list{background:none}
 html.calm *,html.calm *::before,html.calm *::after{transition:none!important;animation:none!important}
@@ -1996,9 +1997,13 @@ $$('#nav button').forEach((b, i) => (b.onclick = () => {
 /* ---- Gares ---- */
 let gLine = 'TER';
 function renderGares() {
+  // Chaque gare : le prochain départ dans chaque sens, avec sa destination (les deux terminus n'en ont qu'un).
   const L = LINES[gLine], d = now();
-  $('#glist').innerHTML = L.stations.map((s) => { const n = ['out', 'back'].map((dir) => nextShown(gLine, s.name, dir, d)).filter(Boolean).sort((a, b) => a.inMin - b.inMin)[0];
-    return `<div class="row press" data-st="${gLine}|${esc(s.name)}"><span class="tag" style="background:${COLOR[gLine]}">${gLine}</span><span class="nm">${esc(s.name)}<small>km ${s.km.toFixed(1)}</small></span><span class="min ${n && n.inMin > 6 ? 'later' : ''}" style="font-size:17px">${n ? fmtMin(n.inMin) : '—'}</span></div>`; }).join('');
+  $('#glist').innerHTML = L.stations.map((s) => {
+    const ds = ['out', 'back'].map((dir) => nextShown(gLine, s.name, dir, d)).filter(Boolean);
+    const line = (n) => `<span class="gd"><b>→ ${esc(n.name.split('→').pop().trim())}</b><span class="${n.inMin > 6 ? 'later' : ''}">${n.inMin < 1 ? 'à quai' : 'le prochain dans ' + fmtMinTxt(n.inMin)}</span></span>`;
+    return `<div class="row press gst" data-st="${gLine}|${esc(s.name)}"><span class="tag" style="background:${COLOR[gLine]}">${gLine}</span><span class="nm">${esc(s.name)}${ds.length ? ds.map(line).join('') : '<small>Plus de départ aujourd’hui</small>'}</span><span class="chev">›</span></div>`;
+  }).join('');
 }
 $$('#gl button').forEach((b) => (b.onclick = () => { $$('#gl button').forEach((x) => x.classList.toggle('on', x === b)); gLine = b.dataset.l; renderGares(); }));
 $('#glist').addEventListener('click', (e) => { const r = e.target.closest('[data-st]'); if (!r) return; const [id, n] = r.dataset.st.split('|'); $('#nav button[data-v=carte]').click(); pickStation(id, n, true); });
