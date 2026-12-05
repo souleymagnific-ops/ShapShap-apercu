@@ -35,6 +35,10 @@ button{cursor:pointer}
 .logo::after{content:"";position:absolute;left:0;right:0;bottom:5px;height:5px;background:linear-gradient(90deg,#00A651 33%,var(--y) 33% 66%,var(--r) 66%)}
 .live{margin-left:auto;display:flex;align-items:center;gap:7px;padding:7px 13px;border-radius:20px;font-weight:700;font-size:14px}
 .live .lv{display:flex;flex-direction:column;line-height:1.1}.live .lv small{font-size:11px;color:var(--sub);font-weight:700}
+.board{position:absolute;left:12px;right:76px;top:calc(env(safe-area-inset-top) + 118px);display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:18px;font-size:13px;color:var(--sub);z-index:5}.board b{display:block;color:var(--ink);font-size:14px}.board.off{display:none}
+.board .bd,.vm em.f-live{color:#16A34A}.board .bd{width:10px;height:10px;border-radius:50%;background:#16A34A;box-shadow:0 0 0 4px rgba(22,163,74,.25);animation:pulse 1.6s infinite;flex:none}
+.vm em.f-old{color:#F59E0B}
+.ask{margin:6px 0 2px;padding:12px;border-radius:16px;background:var(--line)}.ask b{display:block}.ask small{display:block;color:var(--sub);font-weight:600;margin:3px 0 10px}.ask .two{display:flex;gap:8px}.ask button{flex:1;padding:10px;border-radius:12px;font-weight:800;background:var(--card)}.ask button.yes{background:var(--ter);color:#fff}
 .tip{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 64px);max-width:270px;padding:12px 14px;border-radius:18px;font-size:13.5px;line-height:1.35;z-index:6;transition:opacity .25s}.tip b{display:block;margin-bottom:3px}.tip.off{opacity:0;pointer-events:none}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--r);animation:pulse 1.6s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(232,50,60,.6)}100%{box-shadow:0 0 0 10px rgba(232,50,60,0)}}
@@ -165,6 +169,7 @@ nav button.on{color:var(--terT)}nav button.on b{transform:translateY(-1px) scale
   <div id="map"></div>
   <div class="top"><div class="city glass press"><span class="logo">S</span>Dakar</div>
     <div class="live glass press" id="livep"><span style="font-size:15px">🕒</span><span class="lv"><span><b id="nlive">0</b> véhicules</span><small>horaires prévus</small></span></div></div>
+  <div class="board glass off" id="board" data-h=""></div>
   <div class="tip glass off" id="livetip"><b>Positions estimées</b>Les véhicules sont placés d’après les horaires officiels. Aucun ne transmet encore sa position GPS : quand ce sera le cas, leur badge passera à « Direct ».</div>
   <div class="chips glass">
     <button class="chip on press" data-f="all">Tout</button>
@@ -232,6 +237,7 @@ nav button.on{color:var(--terT)}nav button.on b{transform:translateY(-1px) scale
     <div class="row press xp" data-x="lines"><span class="ic" style="background:var(--ter)">🚆</span><span class="nm">Lignes affichées</span><span class="xv" id="linesv"></span><span class="chev">›</span></div><div class="xpb" id="x-lines"><div class="lbar"><button class="pill on press" data-m="TER">● TER</button><button class="pill on press" data-ms="B1" style="--pc:var(--brt)">● BRT B1</button><button class="pill on press" data-ms="B2" style="--pc:var(--brt)">● BRT B2</button></div><p class="note">Au moins une ligne reste affichée.</p></div>
     <div class="row"><span class="ic" style="background:var(--ter)">🚆</span><span class="nm">Véhicules en 3D</span><button class="tog on" id="tVeh"></button></div>
     <div class="row"><span class="ic" style="background:#8E6E4F">🧍</span><span class="nm">Voyageurs sur les quais</span><button class="tog on" id="tPpl"></button></div>
+    <div class="row"><span class="ic" style="background:#16A34A">◎</span><span class="nm">Aider à localiser les trains<small>Automatique et anonyme : ligne, sens et km seulement</small></span><button class="tog" id="tHelp"></button></div>
     <div class="row press xp" data-x="leg"><span class="ic" style="background:#5A6170">🕒</span><span class="nm">Positions : prévu ou direct</span><span class="xv" id="legv"></span><span class="chev">›</span></div><div class="xpb" id="x-leg"><div class="list leg">
     <div class="row"><span class="frb plan">🕒 Prévu</span><span class="nm"><small>Position estimée d’après les horaires officiels. C’est le cas de tous les véhicules aujourd’hui.</small></span></div>
     <div class="row"><span class="frb live"><i></i>Direct</span><span class="nm"><small>Position réelle reçue il y a moins d’une minute.</small></span></div>
@@ -640,6 +646,650 @@ const running = (id, d) => {
   return t >= L.svc.first && t <= end;
 };
 const hhmm = (m) => `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, '0') : ''}`;
+/* ---------- Detection core: GENERATED from src/lib/motionCore.ts and src/lib/onboardCore.ts by `npm run sync:web-core`, do not edit ---------- */
+const { MotionClassifier, MOTION, OnboardCore, ONBOARD, ONBOARD_LINE } = (() => {
+/* ---- from src/lib/motionCore.ts ---- */
+const MOTION = {
+    /** Whole-signal rms under this: stopped (unchanged; phone lying on a seat or a table). */
+    stillRms: 0.045,
+    /** High-band (> ~4 Hz) rms of the last second under this, and whole signal under stillMaxRms: stopped too (new). */
+    hbStill: 0.03,
+    stillMaxRms: 0.35,
+    hbWinMs: 1000,
+    /** Walking: dominant frequency 1.4–2.6 Hz and strong (unchanged). */
+    walkLo: 1.4,
+    walkHi: 2.6,
+    walkRms: 0.9,
+    /** Window for the rms and the frequency (unchanged), classifications in a row before a change (unchanged). */
+    keepMs: 4000,
+    confirm: 2,
+};
+function goertzel(xs, fs, f) {
+    const w = (2 * Math.PI * f) / fs, c = 2 * Math.cos(w);
+    let s1 = 0, s2 = 0;
+    for (const x of xs) {
+        const s0 = x + c * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    return s1 * s1 + s2 * s2 - c * s1 * s2;
+}
+class MotionClassifier {
+    constructor() {
+        this.state = 'unknown';
+        this.rms = 0;
+        this.hb = 0;
+        this.hz = 0;
+        this.buf = [];
+        this.ema = null;
+        this.cand = 'unknown';
+        this.candN = 0;
+    }
+    /** One sample: time (ms) and acceleration with gravity (m/s²). */
+    push(t, x, y, z) {
+        const m = Math.hypot(x || 0, y || 0, z || 0);
+        // Slow average = gravity and drift, removed (with gravity included the magnitude stays near 9.8 and vibrations add linearly).
+        this.ema = this.ema === null ? m : this.ema + (m - this.ema) * 0.02;
+        this.buf.push([t, m - this.ema]);
+        while (this.buf.length && t - this.buf[0][0] > MOTION.keepMs)
+            this.buf.shift();
+    }
+    /** Every 500 ms. Returns the change, dated about when it happened, or null. */
+    classify(now) {
+        const b = this.buf;
+        if (b.length < 60)
+            return null;
+        const dt = (b[b.length - 1][0] - b[0][0]) / 1000, fs = (b.length - 1) / Math.max(dt, 0.001), xs = b.map((x) => x[1]);
+        const rms = Math.sqrt(xs.reduce((s, x) => s + x * x, 0) / xs.length);
+        let best = 0, hz = 0;
+        for (let f = 0.8; f <= Math.min(8, fs / 2 - 0.5); f += 0.2) {
+            const p = goertzel(xs, fs, f);
+            if (p > best) {
+                best = p;
+                hz = f;
+            }
+        }
+        // High band of the last second: each sample minus the average of its ~0.12 s neighbourhood.
+        const k = Math.max(2, Math.round(fs * 0.12)), from = b.length - Math.max(k + 2, Math.round((fs * MOTION.hbWinMs) / 1000));
+        let hs = 0, hn = 0;
+        for (let i = Math.max(k, from); i < b.length; i++) {
+            let avg = 0;
+            for (let j = i - k + 1; j <= i; j++)
+                avg += xs[j];
+            const h = xs[i] - avg / k;
+            hs += h * h;
+            hn++;
+        }
+        const hb = hn ? Math.sqrt(hs / hn) : rms;
+        this.rms = rms;
+        this.hz = hz;
+        this.hb = hb;
+        const walking = hz >= MOTION.walkLo && hz <= MOTION.walkHi && rms > MOTION.walkRms;
+        const cls = rms < MOTION.stillRms || (!walking && hb < MOTION.hbStill && rms < MOTION.stillMaxRms) ? 'stopped' : walking ? 'walking' : 'moving';
+        if (cls === this.cand)
+            this.candN++;
+        else {
+            this.cand = cls;
+            this.candN = 1;
+        }
+        if (this.candN >= MOTION.confirm && cls !== this.state) {
+            const change = { from: this.state, to: cls, t: now - 1000 };
+            this.state = cls;
+            return change;
+        }
+        return null;
+    }
+    reset() {
+        this.buf = [];
+        this.ema = null;
+        this.state = 'unknown';
+        this.cand = 'unknown';
+        this.candN = 0;
+    }
+}
+/* ---- from src/lib/onboardCore.ts ---- */
+/**
+ * On-board detection, pure logic shared by the app (src/lib/onboard.ts) and the web page
+ * (web/src/core.js is generated from this file by `npm run sync:web-core`: never edit it by hand).
+ * No imports and no clock: positions and motion changes come in with their time, decisions come out as events.
+ * Proven by the simulation bench scripts/sim-onboard.mjs (`npm run check:onboard`).
+ *
+ * Every threshold below was set against that bench; the field-only limits are listed in its report.
+ */
+/** Per line. Distances in km, times in ms, speeds in m/s. */
+const ONBOARD_LINE = {
+    // gate: a position counts as "on the track" within this distance of the drawn line (unchanged: 60 m TER, 35 m BRT).
+    // offset: to START, the mean distance of the positions of the last 90 s (wait and stops included) must stay under this
+    //   (new): a car on a road 45 m from the TER, or a bus one street away from the BRT, has its positions centred on its
+    //   own road, not on the track. 28 m TER, 18 m BRT (urban GPS bias ~10 m).
+    // span / dist: the run seen before starting (was 20 s / 0.15 km TER, 30 s / 0.25 km BRT; TER now 25 s / 0.2 km).
+    // vmax: further than this speed allows (+ 40 m of noise) between two positions is a GPS jump, ignored (new).
+    // stationR: a stop within this distance of a station is a stop AT that station (was 0.05 km by GPS, 0.4 km by motion
+    //   for both lines: a BRT red light 300 m before a station was counted as a station stop). The TER stops only
+    //   at stations and its train is ~75 m long; a bus stops right at its platform.
+    // shortKm / pastKm: a bus stop more than 20 m short of the station counts only once the bus is 30 m past the station
+    //   (a queue just before it is not the station stop).
+    TER: { gate: 0.06, offset: 0.028, span: 25000, dist: 0.2, vmax: 45, stationR: 0.25, shortKm: 1, pastKm: 0 },
+    BRT: { gate: 0.035, offset: 0.018, span: 30000, dist: 0.25, vmax: 25, stationR: 0.07, shortKm: 0.02, pastKm: 0.03 },
+};
+const ONBOARD = {
+    /** Positions less precise than this are not used to start (was 80 m); 80 m still keeps a started ride going. */
+    startAcc: 50,
+    keepAcc: 80,
+    /** Start: average speed of the run (unchanged), median speed between consecutive positions (new: one jump cannot fake a run). */
+    minKmh: 20,
+    stepKmh: 12,
+    /** Start: when the phone gives its GNSS speed, the median must be at least this (new: a café phone whose position jumps has speed ~0). */
+    minDoppler: 4,
+    /** Off the line for this long: stop (unchanged). Or clearly away (> 100 m, two positions 15 s apart): stop at once (new). */
+    offLineMs: 60000,
+    awayKm: 0.1,
+    awayMs: 15000,
+    /** Walking pace held 20 s (GNSS speed 0.6–2.4 m/s, no stop), or the motion sensor says walking for 8 s while slow: got off (new). */
+    walkMinV: 0.6,
+    walkMaxV: 2.4,
+    walkMs: 20000,
+    motionWalkMs: 8000,
+    /** Positions of the last minute centred more than offset + 12 m from the line: a parallel road, stop (new). */
+    parallelExtraKm: 0.012,
+    /** Standing still at a station for 100 s: the rider got off there or the train ends there (new; 8 min elsewhere, unchanged). */
+    parkedStationMs: 100000,
+    idleMs: 8 * 60000,
+    maxRideMs: 2 * 3600000,
+    /** Direction changes only after going back 80 m (was 30 m: GPS noise at a stop flipped it). */
+    dirFlipKm: 0.08,
+    /** A departure (GPS) needs at least this speed, m/s (new: a rider walking off at the terminus made a false departure). */
+    departV: 2.5,
+    /** A stop seen only as a gap between two positions is dated (arrival, dwell) only when the gap is under 75 s. */
+    gapMaxMs: 75000,
+    /** Typical braking and starting of a TER or a BRT (m/s²): dates the stop and the departure between two positions. */
+    accel: 0.9,
+    /** A departure is sent dated with its estimated moment; only when that estimate is this recent (older = less sure). */
+    passedFreshMs: 120000,
+    /** Battery (app): precise GPS only near a line (0.4 km) and while the phone moved in the last 3 min (new; it stayed
+     *  precise all day for anyone living or working within 1 km of a line). Back to low power when far for 5 min (unchanged). */
+    nearKm: 0.4,
+    farKm: 1,
+    farMs: 5 * 60000,
+    movedM: 80,
+    movedLowM: 250,
+    idlePowerMs: 3 * 60000,
+};
+/** Further than the top speed allows, plus 40 m of ordinary GPS noise: a jump of the position. */
+const jump = (dkm, dtMs, vmax) => Math.abs(dkm) * 1000 > (vmax * dtMs) / 1000 + 40;
+const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[(a.length - 1) >> 1] : 0; };
+class OnboardCore {
+    constructor(lines, snap) {
+        this.on = false;
+        this.lineId = null;
+        this.direction = null;
+        this.km = null;
+        // looking for a ride
+        this.win = [];
+        this.winLine = null;
+        this.miss = 0;
+        this.drops = 0;
+        this.near = null;
+        this.runStart = null;
+        this.runStill = null;
+        // on board
+        this.startAt = 0;
+        this.lastOnTrack = 0;
+        this.lastMove = 0;
+        this.moveRef = 0;
+        this.anchor = 0;
+        this.lastT = 0;
+        this.lastV = null;
+        this.lastPing = 0;
+        this.recent = [];
+        this.away = [];
+        this.measured = new Set();
+        this.passedDone = new Set();
+        this.halt = null;
+        this.lastStillT = 0;
+        this.rollN = 0;
+        this.pend = null;
+        this.mState = 'unknown';
+        this.mSince = 0;
+        this.mStop = null;
+        this.mDep = 0;
+        this.mSeen = false;
+        // battery
+        this.power = null;
+        this.pAnchor = null;
+        this.pMovedAt = 0;
+        this.farSince = 0;
+        this.lines = lines;
+        this.snap = snap;
+    }
+    /** Every position. canStart = the rider agreed to share (otherwise a ride only gives a 'candidate'). */
+    fix(f, canStart = true) {
+        var _a;
+        const ev = [];
+        const v = f.speed !== null && f.speed >= 0 ? f.speed : null;
+        const snaps = Object.keys(this.lines).map((id) => ({ id, s: this.snap(id, f.lat, f.lng) }));
+        this.powerCheck(f, v, Math.min(...snaps.map((x) => x.s.dist)), ev);
+        if (this.on) {
+            this.onBoard(f, v, ev);
+            return ev;
+        }
+        if (((_a = f.acc) !== null && _a !== void 0 ? _a : 999) > ONBOARD.startAcc)
+            return ev;
+        let best = null;
+        for (const x of snaps)
+            if (x.s.dist <= ONBOARD_LINE[x.id].gate && (!best || x.s.dist < best.s.dist))
+                best = x;
+        const last = this.win[this.win.length - 1];
+        if (!best) {
+            // One stray position does not wipe the run: three in a row, or 45 s without the line, do.
+            if (++this.miss >= 3 || (last && f.t - last.t > 45000))
+                this.win = [];
+            return ev;
+        }
+        this.miss = 0;
+        const P = ONBOARD_LINE[best.id], km = best.s.km;
+        if (this.winLine !== best.id) {
+            this.win = [];
+            this.winLine = best.id;
+        }
+        const st = this.lines[best.id].stations.find((x) => Math.abs(x.km - km) < 0.15);
+        if (st && (v === null || v < 1))
+            this.near = { lineId: best.id, name: st.name, km: st.km, t: f.t };
+        if (last && f.t - last.t > 45000)
+            this.win = [];
+        const prev = this.win[this.win.length - 1];
+        if (prev && f.t <= prev.t)
+            return ev; // same moment from a second source
+        if (prev && jump(km - prev.km, f.t - prev.t, P.vmax)) {
+            if (++this.drops < 2)
+                return ev; // a jump: ignore it; twice in a row, the old positions were the wrong ones
+            this.win = [];
+        }
+        this.drops = 0;
+        this.win = [...this.win.filter((x) => f.t - x.t <= 90000), { t: f.t, km, d: best.s.dist, v }];
+        const dir = this.ride(best.id);
+        if (!dir)
+            return ev;
+        if (!canStart) {
+            ev.push({ type: 'candidate', lineId: best.id, direction: dir });
+            return ev;
+        }
+        this.begin(best.id, dir, f.t, ev, true);
+        return ev;
+    }
+    /** Is the recent run a TER / BRT ride? Returns its direction. */
+    ride(id) {
+        var _a;
+        const P = ONBOARD_LINE[id];
+        // Only the run since the vehicle last stood still (the wait on the platform would dilute its speed).
+        let i0 = 0;
+        for (let i = 1, j = 0; i < this.win.length; i++) {
+            const q = this.win[i];
+            // Without GNSS speed: over at least 5 s (from one second to the next, GPS noise can make a bus look still).
+            while (j + 1 < i && q.t - this.win[j + 1].t >= 5000)
+                j++;
+            const p = this.win[j];
+            if (q.v !== null ? q.v < 1 : q.t - p.t >= 5000 && (Math.abs(q.km - p.km) * 1e6) / (q.t - p.t) < 1.4)
+                i0 = i;
+        }
+        const w = this.win.slice(i0), n = w.length;
+        // For dating the departure: the last position standing still, and the first one moving after it.
+        const still = (x) => x.v !== null && x.v < 1;
+        this.runStill = w[0] && still(w[0]) ? w[0] : i0 > 0 ? this.win[i0 - 1] : null;
+        this.runStart = (_a = w.find((x) => !still(x))) !== null && _a !== void 0 ? _a : null;
+        if (n < 3)
+            return null;
+        const a = w[0], b = w[n - 1], span = b.t - a.t, dkm = b.km - a.km, sgn = Math.sign(dkm);
+        if (span < P.span || Math.abs(dkm) < P.dist || Math.abs(dkm) / (span / 3600000) < ONBOARD.minKmh)
+            return null;
+        const steps = [];
+        for (let i = 1; i < n; i++)
+            steps.push((sgn * (w[i].km - w[i - 1].km)) / Math.max(1e-9, (w[i].t - w[i - 1].t) / 3600000));
+        if (median(steps) < ONBOARD.stepKmh)
+            return null;
+        // Lateral offset judged on all the recent positions (the wait and the stops too): more of them average the GPS bias out.
+        if (this.win.reduce((s, x) => s + x.d, 0) / this.win.length > P.offset)
+            return null;
+        const dop = w.map((x) => x.v).filter((x) => x !== null);
+        if (dop.length >= 2 && median(dop) < ONBOARD.minDoppler)
+            return null;
+        return sgn > 0 ? 'out' : 'back';
+    }
+    /** Starts sharing (detected, or the rider said "I'm in this train"). */
+    begin(lineId, direction, t, ev = [], detected = false) {
+        const w = this.winLine === lineId ? this.win : [];
+        const a = this.runStart && w.includes(this.runStart) ? this.runStart : w[0], b = w[w.length - 1];
+        Object.assign(this, { on: true, lineId, direction, km: b ? b.km : null, startAt: t, lastOnTrack: t, lastMove: t, lastPing: 0, lastT: b ? b.t : 0, lastV: b ? b.v : null });
+        this.moveRef = this.anchor = b ? b.km : 0;
+        this.recent = [...w];
+        this.away = [];
+        this.measured = new Set();
+        this.passedDone = new Set();
+        this.halt = null;
+        this.mStop = null;
+        this.mDep = 0;
+        this.pend = null;
+        this.win = [];
+        ev.push({ type: 'start', lineId, direction });
+        // Left the platform where the rider was waiting: a departure from that station, dated from the run seen since.
+        const n = this.near, sgn = direction === 'out' ? 1 : -1;
+        if (detected && a && n && n.lineId === lineId && t - n.t < 15 * 60000) {
+            const x = (a.km - n.km) * sgn;
+            if (x >= -0.15 && x < 1.5) {
+                // Departure: never before the last position seen standing. Without GNSS speed: time to cover the distance run
+                // since standing still (from where the phone last stood, if seen) from rest.
+                const s0 = this.runStill && this.runStill.t < a.t ? this.runStill : null, run = s0 ? (a.km - s0.km) * sgn : x;
+                // With the GNSS speed (positions are sparse while standing on a platform): time to reach that speed from rest,
+                // accelerating up to that speed, then running at it for the rest of the distance.
+                const xm = Math.max(0, run) * 1000, A = ONBOARD.accel;
+                const since = a.v !== null && a.v > 0.5 ? a.v / A + Math.max(0, xm - (a.v * a.v) / (2 * A)) / a.v : Math.sqrt((2 * xm) / A);
+                const dep = Math.max(s0 ? s0.t : 0, a.t - since * 1000);
+                this.passedDone.add(n.name);
+                if (t - dep <= ONBOARD.passedFreshMs)
+                    ev.push({ type: 'departure', lineId, direction, station: n.name, km: n.km, t: Math.round(dep), measure: false, conf: 0.5, src: 'gps' });
+            }
+        }
+        if (this.power !== 'high') {
+            this.power = 'high';
+            ev.push({ type: 'power', mode: 'high' });
+        }
+        return ev;
+    }
+    /** Stops sharing (detected, or by the rider). */
+    end(reason, ev = []) {
+        if (!this.on)
+            return ev;
+        Object.assign(this, { on: false, lineId: null, direction: null, km: null, win: [], halt: null, mStop: null, mDep: 0, pend: null });
+        ev.push({ type: 'stop', reason });
+        // Back to low power, unless the next positions show the phone moving near a line.
+        this.power = 'low';
+        this.pMovedAt = 0;
+        ev.push({ type: 'power', mode: 'low' });
+        return ev;
+    }
+    /** The run being watched (to start by hand right away), or null. */
+    candidate() {
+        const w = this.win;
+        if (!this.winLine || !w.length)
+            return null;
+        return { lineId: this.winLine, direction: w.length > 1 && w[w.length - 1].km < w[0].km ? 'back' : 'out' };
+    }
+    nearestStation(km) {
+        if (!this.lineId)
+            return null;
+        const R = ONBOARD_LINE[this.lineId].stationR;
+        let best = null;
+        for (const s of this.lines[this.lineId].stations)
+            if (Math.abs(s.km - km) <= R && (!best || Math.abs(s.km - km) < Math.abs(best.km - km)))
+                best = s;
+        return best;
+    }
+    onBoard(f, v, ev) {
+        var _a, _b;
+        const id = this.lineId, P = ONBOARD_LINE[id], t = f.t;
+        if (((_a = f.acc) !== null && _a !== void 0 ? _a : 999) > ONBOARD.keepAcc)
+            return;
+        const s = this.snap(id, f.lat, f.lng);
+        if (s.dist > P.gate) {
+            if (s.dist > ONBOARD.awayKm && ((_b = f.acc) !== null && _b !== void 0 ? _b : 999) <= 30)
+                this.away = [...this.away.filter((x) => t - x.t < 60000), { t, d: s.dist }];
+            else
+                this.away = [];
+            if (this.away.length >= 2 && t - this.away[0].t >= ONBOARD.awayMs) {
+                this.end('left the line', ev);
+                return;
+            }
+            if (t - this.lastOnTrack > ONBOARD.offLineMs)
+                this.end('off the line', ev);
+            return;
+        }
+        this.away = [];
+        const km = s.km, prevKm = this.km, prevT = this.lastT, prevV = this.lastV;
+        if (prevT && t <= prevT)
+            return; // same moment from a second source (app open: foreground watch + background task)
+        if (prevKm !== null && t > prevT && jump(km - prevKm, t - prevT, P.vmax))
+            return;
+        this.lastOnTrack = t;
+        this.recent = [...this.recent.filter((x) => t - x.t <= 180000), { t, km, d: s.dist, v }];
+        // Direction, with hysteresis.
+        const sgn = this.direction === 'out' ? 1 : -1;
+        if ((km - this.anchor) * sgn > 0)
+            this.anchor = km;
+        else if ((this.anchor - km) * sgn > ONBOARD.dirFlipKm) {
+            this.direction = sgn > 0 ? 'back' : 'out';
+            this.anchor = km;
+        }
+        const dir = this.direction;
+        if (Math.abs(km - this.moveRef) > 0.05) {
+            this.lastMove = t;
+            this.moveRef = km;
+        }
+        // Stop and departure at a station, from the positions (and the GNSS speed when there is one).
+        // Without GNSS speed, the speed over at least 8 s of positions (over 1 s, GPS noise alone looks like 4 m/s).
+        const ref = [...this.recent].reverse().find((x) => t - x.t >= 8000 && t - x.t <= 25000);
+        const step = ref ? (Math.abs(km - ref.km) * 1e6) / (t - ref.t) : null;
+        const still = v !== null ? v < 0.5 : step !== null && step < 1.5;
+        // A departure needs vehicle speed (walking off at the terminus is not one). Without GNSS speed, two positions in a row
+        // moving ahead: a GPS jump during a stop does not last and does not keep going forward.
+        const ahead = prevKm !== null && (km - prevKm) * (this.direction === 'out' ? 1 : -1) > 0;
+        // ...and no further from the stop than a train starting at ~1.2 m/s² can be (+ 20 m): a jump goes further at once.
+        const tau = (t - this.lastStillT) / 1000;
+        const plausible = !this.halt || Math.abs(km - this.halt.km) * 1000 <= 0.6 * tau * tau + 20;
+        this.rollN = v === null && step !== null && step >= ONBOARD.departV && ahead && plausible ? this.rollN + 1 : 0;
+        const rolling = this.mState !== 'walking' && (v !== null ? v >= ONBOARD.departV : this.rollN >= 2);
+        // Motion sensor: the stop it felt is confirmed (or pushed later) by the GNSS speed, its departure by a rolling position.
+        if (this.mStop && !this.mDep && v !== null && v >= 1.5)
+            this.mStop.t = Math.max(this.mStop.t, t + (v / ONBOARD.accel) * 1000);
+        if (this.mStop && !this.mSeen && still && t >= this.mStop.t)
+            this.mSeen = true;
+        if (this.mStop && this.mDep && t >= this.mDep) {
+            // Only a stop the positions saw (or one with no position at all during it) counts: not a braking train.
+            if (rolling) {
+                if (this.mSeen || prevT <= this.mStop.t)
+                    this.stationStop(this.mStop.t, this.mDep, this.mStop.km, t, 'motion', ev);
+                this.mStop = null;
+                this.mDep = 0;
+            }
+            else if (still)
+                this.mDep = 0; // it felt like leaving, but the train still stands: same stop
+        }
+        if (still) {
+            if (!this.halt) {
+                // After a long gap (lost signal) the start of the stop is unknown: NaN, so no arrival nor dwell is dated.
+                const from = prevT && t - prevT > ONBOARD.gapMaxMs ? NaN : prevV !== null && prevV >= 0.5 && prevT ? Math.min(t, prevT + (prevV / ONBOARD.accel) * 1000) : prevT ? (prevT + t) / 2 : t;
+                this.halt = { from, km };
+            }
+            else
+                this.halt.km = km;
+            this.lastStillT = t;
+        }
+        else if (rolling && prevKm !== null && prevT) {
+            if (this.halt) {
+                const dep = v !== null ? Math.max(this.lastStillT, t - (v / ONBOARD.accel) * 1000) : (this.lastStillT + t) / 2;
+                this.stationStop(Number.isNaN(this.halt.from) ? dep : this.halt.from, dep, this.halt.km, t, 'gps', ev);
+            }
+            else if (prevV !== null && v !== null && prevV >= 0.5) {
+                // No position while standing (phones skip positions when not moving): the gap shows the stop.
+                const D = Math.abs(km - prevKm) * 1000, needed = D / Math.max((prevV + v) / 2, 0.5);
+                if ((t - prevT) / 1000 - needed > 8) {
+                    // A long gap (lost signal) hides when the stop began: then only the departure is dated.
+                    const dep = t - (v / ONBOARD.accel) * 1000, arr = t - prevT > ONBOARD.gapMaxMs ? dep : prevT + (prevV / ONBOARD.accel) * 1000;
+                    if (dep >= arr)
+                        this.stationStop(arr, dep, (km + prevKm) / 2, t, 'gps', ev);
+                }
+            }
+            this.halt = null;
+        }
+        // Each station passed: measure the estimates there.
+        for (const st of this.lines[id].stations) {
+            if (prevKm === null || this.measured.has(st.name))
+                continue;
+            // Crossed while rolling (not walking along the platform after getting off, nor GPS noise around a stopped train).
+            if (rolling && (prevKm - st.km) * (km - st.km) <= 0 && Math.abs(km - prevKm) < 3) {
+                this.measured.add(st.name);
+                ev.push({ type: 'cross', lineId: id, direction: dir, station: st.name, km: st.km, t, conf: 0.7 });
+            }
+        }
+        this.km = km;
+        this.lastT = t;
+        this.lastV = v;
+        if (this.pend) {
+            const p = this.pend;
+            this.stationStop(p.arr, p.dep, p.km, t, p.src, ev);
+        }
+        // Got off?
+        const last = (ms) => this.recent.filter((x) => t - x.t <= ms);
+        const w30 = last(30000);
+        if (w30.length >= 3 && t - w30[0].t >= ONBOARD.walkMs && w30.every((x) => x.v !== null && x.v >= ONBOARD.walkMinV && x.v <= ONBOARD.walkMaxV)) {
+            this.end('walking', ev);
+            return;
+        }
+        if (this.mState === 'walking' && t - this.mSince >= ONBOARD.motionWalkMs && (v === null || v < 2.5)) {
+            this.end('walking (motion)', ev);
+            return;
+        }
+        const w60 = last(60000);
+        if (w60.length >= 4 && w60.reduce((a, x) => a + x.d, 0) / w60.length > P.offset + ONBOARD.parallelExtraKm) {
+            this.end('parallel road', ev);
+            return;
+        }
+        const idle = t - this.lastMove;
+        if ((idle > ONBOARD.parkedStationMs && this.nearestStation(km)) || idle > ONBOARD.idleMs || t - this.startAt > ONBOARD.maxRideMs) {
+            this.end('stopped for long', ev);
+            return;
+        }
+        // No ping at walking pace: a train or a bus is never that slow for long, a rider who just got off is.
+        const walkPace = v !== null && v >= ONBOARD.walkMinV && v <= ONBOARD.walkMaxV;
+        if (t - this.lastPing >= 10000 && !walkPace) {
+            this.lastPing = t;
+            ev.push({ type: 'ping', lineId: id, direction: dir, km: Math.round(km * 1000) / 1000 });
+        }
+    }
+    /** A stop from `arr` to `dep`: at a station it gives its dwell time and the departure; elsewhere (red light, traffic) nothing. */
+    stationStop(arr, dep, km, now, src, ev) {
+        const st = this.nearestStation(km);
+        if (!st || !this.lineId || !this.direction)
+            return;
+        // A bus that stopped short of its station (queue, red light just before it): kept until it is past the station,
+        // a later stop at the station replaces it. (The TER only stops at stations, anywhere along its platform.)
+        const sgn = this.direction === 'out' ? 1 : -1, P = ONBOARD_LINE[this.lineId];
+        if ((km - st.km) * sgn < -P.shortKm && this.km !== null && (this.km - st.km) * sgn < P.pastKm) {
+            this.pend = { arr, dep, km, src };
+            return;
+        }
+        this.pend = null;
+        if (this.passedDone.has(st.name) || now - dep > ONBOARD.passedFreshMs)
+            return;
+        this.passedDone.add(st.name);
+        // Motion sensor: to the second (0.9); positions with GNSS speed 0.7, without 0.6.
+        const conf = src === 'motion' ? 0.9 : this.lastV !== null ? 0.7 : 0.6, base = { lineId: this.lineId, direction: this.direction, station: st.name, conf, src };
+        const sec = (dep - arr) / 1000, dwellOk = sec >= 5 && sec <= 300;
+        if (dwellOk)
+            ev.push({ type: 'arrival', ...base, t: Math.round(arr) });
+        const measure = !this.measured.has(st.name);
+        if (measure)
+            this.measured.add(st.name);
+        ev.push({ type: 'departure', ...base, km: st.km, t: Math.round(dep), dwell: dwellOk ? Math.round(sec) : undefined, measure });
+    }
+    /** Motion sensor change (app or page open): exact stop and departure times; walking = got off. */
+    motion(from, to, t) {
+        const ev = [];
+        this.mState = to;
+        this.mSince = t;
+        if (!this.on || this.km === null || !this.direction)
+            return ev;
+        if (to === 'stopped') {
+            // Where the vehicle stands: the last position, plus the braking distance since.
+            const v = this.lastV, sgn = this.direction === 'out' ? 1 : -1;
+            const ahead = v !== null ? Math.min((v * Math.max(0, t - this.lastT)) / 1000, (v * v) / (2 * ONBOARD.accel)) : 0;
+            if (!this.mStop) {
+                this.mStop = { t, km: this.km + (sgn * ahead) / 1000 };
+                this.mSeen = false;
+            }
+            this.mDep = 0;
+            return ev;
+        }
+        if (to === 'moving' && from === 'stopped' && this.mStop) {
+            // Dated now, confirmed by the next position that rolls (a braking train can feel still for a moment).
+            if (this.lastT > this.mStop.t)
+                this.mStop.km = this.km;
+            this.mDep = t;
+        }
+        return ev;
+    }
+    /** Battery (app): which location mode the phone should be in; emits 'power' when it changes. */
+    powerCheck(f, v, nearestKm, ev) {
+        let want = null;
+        if (this.on)
+            want = 'high';
+        else {
+            const a = this.pAnchor;
+            // Low-power positions wander by tens of metres: they must move further to count.
+            const lim = this.power === 'low' ? ONBOARD.movedLowM : ONBOARD.movedM;
+            const moved = !a || Math.hypot((f.lng - a.lng) * 111320 * Math.cos((f.lat * Math.PI) / 180), (f.lat - a.lat) * 111320) > lim;
+            // A jump of a still phone's position does not count as moving (its GNSS speed stays near zero).
+            if (moved && (v === null || v >= 0.5)) {
+                this.pAnchor = { lat: f.lat, lng: f.lng };
+                this.pMovedAt = f.t;
+            }
+            const w = this.win, active = w.length >= 2 && f.t - w[w.length - 1].t < 60000 && Math.abs(w[w.length - 1].km - w[0].km) > 0.05;
+            if (nearestKm <= ONBOARD.farKm)
+                this.farSince = 0;
+            if (nearestKm < ONBOARD.nearKm && f.t - this.pMovedAt < ONBOARD.idlePowerMs)
+                want = 'high';
+            else if (nearestKm > ONBOARD.farKm) {
+                if (!this.farSince)
+                    this.farSince = f.t;
+                else if (f.t - this.farSince > ONBOARD.farMs)
+                    want = 'low';
+            }
+            else if (f.t - this.pMovedAt >= ONBOARD.idlePowerMs && !active)
+                want = 'low';
+        }
+        if (want && want !== this.power) {
+            this.power = want;
+            ev.push({ type: 'power', mode: want });
+        }
+    }
+}
+return { MotionClassifier, MOTION, OnboardCore, ONBOARD, ONBOARD_LINE };
+})();
+
+/* ---------- Motion sensor: feel when the train stops and leaves, even without a GPS fix ---------- */
+/* The classifier (MotionClassifier) and what a change means on board (core.motion) come from the core shared with the app
+   (src/lib/motionCore.ts, src/lib/onboardCore.ts → core.js). The GPS says which station; the sensor gives the exact moment. */
+const MO = { on: false, state: 'unknown', label: '', timer: null, mc: new MotionClassifier() };
+function startMotion() {
+  if (window.ReactNativeWebView) return; // the app reads the sensors natively
+  if (MO.on || typeof window.DeviceMotionEvent === 'undefined') return;
+  const go = () => {
+    if (MO.on) return;
+    window.addEventListener('devicemotion', onMotion);
+    MO.on = true; MO.timer = setInterval(classifyMotion, 500);
+  };
+  // iPhone asks once, and only from a tap: this runs inside the "J'accepte" / "Je suis à bord" tap.
+  if (typeof DeviceMotionEvent.requestPermission === 'function') DeviceMotionEvent.requestPermission().then((r) => { if (r === 'granted') go(); }).catch(() => {});
+  else go();
+}
+function stopMotion() { if (!MO.on) return; window.removeEventListener('devicemotion', onMotion); clearInterval(MO.timer); MO.mc.reset(); Object.assign(MO, { on: false, state: 'unknown', label: '' }); }
+function onMotion(e) {
+  // With gravity included the magnitude stays near 9.8 and vibrations add to it linearly (no folding of the frequency).
+  const a = e.accelerationIncludingGravity && e.accelerationIncludingGravity.x !== null ? e.accelerationIncludingGravity : e.acceleration;
+  if (!a || a.x === null) return;
+  MO.mc.push(performance.now(), a.x, a.y, a.z);
+}
+function classifyMotion() {
+  const c = MO.mc.classify(performance.now());
+  if (c) motionChange(c.from, c.to, Date.now() - 1000);
+  const m = MO.mc;
+  MO.label = MO.state === 'stopped' ? 'à l’arrêt' : MO.state === 'moving' ? `roule (${m.hz.toFixed(1).replace('.', ',')} Hz)` : MO.state === 'walking' ? 'tu marches' : '';
+}
+/** Exact stop and departure moments, matched with the station the GPS puts us at; walking = got off. */
+function motionChange(from, to, t) {
+  MO.state = to;
+  obApply(core.motion(from, to, t), Date.now());
+}
+
 const COLOR = { TER: '#00A651', BRT: '#FF7A1A' };
 /* ---- Tracés réels : chaque sens a sa voie (TER) ou sa file (BRT). On ramène le km horaire sur le tracé réel, gare par gare. ---- */
 const ALIAS = { Mbao: 'Keur Mbaye Fall' };
@@ -938,7 +1588,7 @@ function layovers(id, d) {
 function vehicles() {
   const d = now(), out = [];
   for (const id of ['TER', 'BRT']) if (shown(id)) {
-    const vs = [...liveVehicles(id, [], d), ...layovers(id, d)];
+    const vs = [...liveVehicles(id, [], d, allPings()), ...layovers(id, d)];
     // Deux missions dans le même sens (B1 rattrapé par le B2 semi-express) : le suiveur reste derrière, à distance, au lieu de se superposer.
     const gap = (CARS[id].length * CAR_LEN[id] + 6) / 1000;
     for (const dir of ['out', 'back']) {
@@ -970,9 +1620,10 @@ function frame(ts) {
       m.setLngLat(p.ll);
       const arrow = m.getElement().querySelector('i'); arrow.style.transform = `rotate(${p.brg - 90 - map.getBearing()}deg)`;
       m.getElement().classList.toggle('vsel', v.key === selVeh);
+      const fr = fresh(v), em = m.getElement().querySelector('em'); if (em && em.dataset.f !== fr) { em.dataset.f = fr; em.textContent = fr === 'live' ? '●' : fr === 'old' ? '◐' : '🕒'; em.className = 'f-' + fr; }
     }
     for (const [k, m] of markers) if (!seen.has(k)) { m.remove(); markers.delete(k); }
-    $('#nlive').textContent = vs.length;
+    $('#nlive').textContent = vs.length; { const nl = vs.filter((v) => fresh(v) === 'live').length, sm = $('#livep small'); const tx = nl ? `● ${nl} en direct · autres prévus` : 'horaires prévus'; if (sm.textContent !== tx) sm.textContent = tx; }
     if (map.getZoom() >= Z3D - 0.01) { const src = map.getSource('veh3d'); if (src) src.setData(cars3d(vs)); }
     if (ts - pplT > 60) { pplT = ts; const src = map.getSource('ppl'); if (src && (map.getZoom() >= 16 || pplOn)) { pplOn = map.getZoom() >= 16; src.setData(people(vs, Date.now())); } }
     if (selVeh && follow && !gest) { const v = vs.find((x) => x.key === selVeh); if (v) followCam(v); }
@@ -983,7 +1634,7 @@ requestAnimationFrame(frame);
 /* ---- Feuille du bas : gare choisie, prochains départs ---- */
 /** Prochain passage, sans les missions BRT masquées dans les réglages (B1 ou B2). */
 function nextShown(id, name, dir, d) {
-  if (id !== 'BRT' || missions.size >= 2) return nextArrival(id, name, dir, [], d);
+  if (id !== 'BRT' || missions.size >= 2) return nextArrival(id, name, dir, [], d, allPings());
   const L = LINES.BRT, st = L.stations.find((x) => x.name === name), t = dakarMin(d); if (!st) return null; let best = null;
   for (const tr of trips(L, dir, d)) {
     if (!missions.has(tr.m.id) || !covers(tr, st.km) || !serves(tr, st) || Math.abs(st.km - tr.to) < 0.05) continue;
@@ -993,6 +1644,56 @@ function nextShown(id, name, dir, d) {
   return best;
 }
 
+
+/* ==== Détection à bord (automatique, anonyme) : le téléphone reconnaît qu'il est dans un train (GPS + mouvement)
+   et ne retient que la ligne, le sens et le km. Ces positions recalent le train sur la carte (« Direct »).
+   Pour l'instant local à ce téléphone ; le partage entre voyageurs viendra avec le serveur (Supabase). ==== */
+let localPings = [], consentOk = store.get('n.onboard', null), watchId = null;
+const allPings = () => localPings;
+const OB = { on: false, line: null, dir: null, last: null };
+/** Point GPS → km de la grille horaire et distance à la voie (km), sur les vraies voies (les deux sens). */
+function snapReal(id, lat, lng) {
+  let best = null; const k = Math.cos((lat * Math.PI) / 180);
+  for (const dir of ['out', 'back']) {
+    const T = TRACK[id][dir], c = T.c;
+    for (let i = 0; i + 1 < c.length; i++) {
+      const a = c[i], b = c[i + 1], ux = (b[0] - a[0]) * k, uy = b[1] - a[1], f = Math.max(0, Math.min(1, ((lng - a[0]) * k * ux + (lat - a[1]) * uy) / (ux * ux + uy * uy || 1e-18)));
+      const d = Math.hypot((a[0] + (b[0] - a[0]) * f - lng) * k, a[1] + (b[1] - a[1]) * f - lat) * 111.32;
+      if (!best || d < best.dist) best = { dir, r: T.cum[i] + (T.cum[i + 1] - T.cum[i]) * f, dist: d };
+    }
+  }
+  // km réel → km horaire (inverse de la correspondance gare par gare)
+  const P = TRACK[id][best.dir].pairs; let km = P[0][0];
+  for (let i = 0; i + 1 < P.length; i++) { const [k0, r0] = P[i], [k1, r1] = P[i + 1]; if ((best.r - r0) * (best.r - r1) <= 0 && r1 !== r0) { km = k0 + ((best.r - r0) / (r1 - r0)) * (k1 - k0); break; } if (i + 2 === P.length) km = Math.abs(best.r - r0) < Math.abs(best.r - r1) ? k0 : k1; }
+  return { km, dist: best.dist };
+}
+const core = new OnboardCore(Object.fromEntries(LIDS.map((id) => [id, LINES[id]])), snapReal);
+function syncOB(t) { OB.on = core.on; OB.line = core.lineId; OB.dir = core.direction; OB.last = core.km === null ? null : { km: core.km, at: t }; renderBoard(); }
+function obApply(events, t) {
+  for (const e of events) {
+    if (e.type === 'start') syncOB(t);
+    else if (e.type === 'stop') stopOnboard();
+    else if (e.type === 'ping') localPings = [...localPings.filter((p) => t - p.at < 10 * 60000), { id: String(t) + Math.random(), by: 'me', line: e.lineId, dir: e.direction, km: e.km, at: t }].slice(-60);
+  }
+  if (core.on) syncOB(t);
+}
+function stopOnboard() { if (core.on) core.end('rider'); syncOB(Date.now()); localPings = []; }
+function onFix(pos) {
+  const t = Date.now(), c = pos.coords, sp = c.speed;
+  gotPos(pos);
+  obApply(core.fix({ t, lat: c.latitude, lng: c.longitude, acc: c.accuracy ?? null, speed: typeof sp === 'number' && sp >= 0 ? sp : null }, consentOk === true), t);
+}
+function startWatch() { startMotion(); if (watchId !== null || !navigator.geolocation) return; try { watchId = navigator.geolocation.watchPosition(onFix, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }); } catch { watchId = null; } }
+function stopWatch() { if (watchId !== null) { try { navigator.geolocation.clearWatch(watchId); } catch {} watchId = null; } stopMotion(); }
+function setHelp(on) { consentOk = on; store.set('n.onboard', on); if (on) startWatch(); else { stopOnboard(); stopWatch(); } $('#tHelp') && $('#tHelp').classList.toggle('on', on === true); renderSheet(); }
+function renderBoard() {
+  const L = OB.on && LINES[OB.line], hb = $('#board');
+  const html = L ? `<span class="bd"></span><span><b>Tu aides à localiser ce ${L.id}</b>automatique et anonyme</span>` : '';
+  if (hb.dataset.h !== html) { hb.dataset.h = html; hb.innerHTML = html; hb.classList.toggle('off', !L); }
+}
+/** Fraîcheur d'une position : prévue (horaire), directe (mesurée il y a < 2 min) ou ancienne (recalée, plus vieille). */
+const fresh = (v) => (v.lvl && v.lvl.lv === 'B' ? 'live' : v.lvl && v.lvl.lv === 'C' ? 'old' : 'plan');
+const agoTxt = (at) => { const s = Math.max(0, Math.round((Date.now() - at) / 1000)); return s < 60 ? `il y a ${s} s` : `il y a ${Math.round(s / 60)} min`; };
 /* ==== Itinéraire : position → gare la plus proche, destination, trajets directs ou avec correspondance à pied ==== */
 let geo = 'unknown', route = null, pickFor = 'to', selOpt = null, posMk = null;
 const WALK_KMH = 4.5, DETOUR = 1.3, NEAR_MAX = 5; // km : au-delà, on ne propose pas de marcher jusqu'à la gare
@@ -1104,7 +1805,8 @@ function initGeo() {
 function homeHTML() {
   if (geo === 'ok') {
     const n = nearest(lastPos), deps = depsOf(n.id, n.name);
-    return `<div class="sec"><span>🎯 Près de vous · ${esc(n.name)}</span><span style="color:${COLOR[n.id]}">${fmtD(n.d)} · ${walkMin(n.d)} min à pied</span></div>` +
+    const ask = consentOk === null ? `<div class="ask"><b>Aider à localiser les trains ?</b><small>Quand tu es dans le TER, ton téléphone le reconnaît tout seul et indique où est le train : seulement la ligne, le sens et le kilomètre, de façon anonyme. Rien à faire.</small><div class="two"><button class="press yes" id="helpY">Oui, j’aide</button><button class="press" id="helpN">Non merci</button></div></div>` : '';
+    return ask + `<div class="sec"><span>🎯 Près de vous · ${esc(n.name)}</span><span style="color:${COLOR[n.id]}">${fmtD(n.d)} · ${walkMin(n.d)} min à pied</span></div>` +
       (deps.length ? deps.map((x) => `<div class="dep press" data-dest="${x.line}|${esc(x.to)}"><span class="tag" style="background:${COLOR[x.line]}">${esc(x.line === 'TER' ? 'TER' : x.n.mission)}</span><span class="to">→ ${esc(x.to)}<small>${esc(n.name)} · à ${clock2(x.n.at)} · 🕒 prévu</small></span><span class="min ${x.n.inMin > 6 ? 'later' : ''}">${fmtMin(x.n.inMin)}</span></div>`).join('') : '<div class="empty">Plus de départ aujourd’hui.</div>');
   }
   if (geo === 'far') { const n = nearest(lastPos); return `<div class="empty">Tu es à ${fmtD(n.d)} de la gare la plus proche (${esc(n.name)}). Choisis ton départ et ta destination.</div>`; }
@@ -1161,6 +1863,8 @@ if (window.visualViewport) visualViewport.addEventListener('resize', () => { if 
 window.addEventListener('resize', () => setTimeout(unshift, 60));
 $('#sbody').addEventListener('click', (e) => { if (e.target.closest('#unsel')) { selStation = null; renderSheet(); setH(snaps()[0], true); return; } });
 $('#sbody').addEventListener('click', (e) => {
+  if (e.target.closest('#helpY')) return setHelp(true);
+  if (e.target.closest('#helpN')) return setHelp(false);
   if (e.target.closest('#rclose')) return clearRoute();
   if (e.target.closest('#rback')) { selOpt = null; renderSheet(); drawRoute(); return; }
   const fo = e.target.closest('.fol'); if (fo) { if (!fo.disabled) { openVeh(fo.dataset.fk); setFollow(true, 2); } return; }
@@ -1183,7 +1887,7 @@ setInterval(() => { if (!$('#q').value) renderSheet(); if (selVeh) renderVeh(); 
 renderSheet();
 // Feuille à crans
 // Deux états : aperçu (recherche + prochain départ, la carte reste presque entière) et détails (tous les départs).
-const sh = $('#sheet'), snaps = () => [route ? 330 : selStation ? 146 : geo === 'ok' ? 250 : geo === 'far' || geo === 'denied' ? 132 : 78, Math.min(560, Math.round(innerHeight * 0.6))]; let h = 146, sy = null, h0 = 0;
+const sh = $('#sheet'), snaps = () => [route ? 330 : selStation ? 146 : geo === 'ok' ? (consentOk === null ? 400 : 250) : geo === 'far' || geo === 'denied' ? 132 : 78, Math.min(560, Math.round(innerHeight * 0.6))]; let h = 146, sy = null, h0 = 0;
 const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; sh.classList.toggle('peek', v < 200); document.documentElement.style.setProperty('--sh', v + 'px'); padMap(v); };
 setH(snaps()[0], true);
 sh.addEventListener('pointerdown', (e) => { if (e.target.closest('input') || (e.target.closest('.body') && h > 200)) return; sy = e.clientY; h0 = h; sh.setPointerCapture(e.pointerId); });
@@ -1231,7 +1935,7 @@ function renderVeh() {
     <div class="stops">${rest.map((s, i) => `<div class="st ${i === 0 ? 'now' : ''}">${esc(s.name)}<span>${clock2(tr.at(s.km) + off)}</span></div>`).join('')}</div>
     <div class="btns"><button class="go press" id="vfollow" style="background:${follow ? 'var(--line)' : COLOR[v.id]};color:${follow ? 'var(--ink)' : '#fff'}">${follow ? 'Arrêter le suivi' : 'Suivre'}</button>
       <div class="zx" role="group" aria-label="Zoom sur le véhicule">${[1, 2, 3, 4].map((n) => `<button class="press ${follow && fLvl === n ? 'on' : ''}" data-zx="${n}" style="--lc:${COLOR[v.id]}">×${n}</button>`).join('')}</div></div>
-    <div style="display:flex;align-items:center;gap:8px;margin:12px 2px 0;flex-wrap:wrap"><span class="frb plan">🕒 Horaire prévu · position estimée</span><span class="note" style="margin:0">${esc(v.name)}</span></div>`;
+    <div style="display:flex;align-items:center;gap:8px;margin:12px 2px 0;flex-wrap:wrap">${fresh(v) === 'live' ? `<span class="frb live"><i></i>En direct · ${agoTxt(v.lvl.upd)}</span>` : fresh(v) === 'old' ? `<span class="frb old">⚠︎ Position d’${agoTxt(v.lvl.upd).replace('il y a ', 'il y a ')}</span>` : '<span class="frb plan">🕒 Horaire prévu · position estimée</span>'}<span class="note" style="margin:0">${esc(v.name)}</span></div>`;
   $('#vclose').onclick = closeVeh;
   $('#vfollow').onclick = () => setFollow(!follow);
   for (const b of $('#veh').querySelectorAll('[data-zx]')) b.onclick = () => setFollow(true, Number(b.dataset.zx));
@@ -1341,7 +2045,7 @@ function applyA11y() {
   $('#bsv').textContent = { auto: 'Automatique', classic: 'Classique', dakar: 'Couleurs de Dakar' }[S.bstyle];
   $('#ambv').textContent = amb === 'auto' ? 'Auto' : AMBL[amb];
   $('#linesv').textContent = [modes.has('TER') && 'TER', ...['B1', 'B2'].filter((m) => modes.has('BRT') && missions.has(m))].filter(Boolean).join(', ');
-  $('#legv').textContent = '🕒 Prévu';
+  $('#legv').textContent = lastList.some((v) => fresh(v) === 'live') ? '● Direct' : '🕒 Prévu';
   if (map.getLayer('line')) { try { map.setPaintProperty('line', 'line-opacity', 1); map.setPaintProperty('line-case', 'line-color', S.hc ? '#111' : '#fff'); } catch {} }
 }
 function applyCfg() {
@@ -1376,6 +2080,8 @@ if (!PREMIUM.BRT) { // une seule ligne : pas de filtre TER/BRT, pas de choix de 
   for (const el of [$('.chips'), $('.xp[data-x=lines]'), $('#x-lines'), $('#gl button[data-l=BRT]')]) if (el) el.style.display = 'none';
 }
 initGeo();
+$('#tHelp').classList.toggle('on', consentOk === true); $('#tHelp').onclick = () => setHelp(consentOk !== true);
+if (consentOk === true) startWatch();
 $$('.xp').forEach((r) => (r.onclick = () => { const b = $('#x-' + r.dataset.x), o = !b.classList.contains('open'); b.classList.toggle('open', o); r.classList.toggle('open', o); }));
 document.addEventListener('click', (e) => { if (e.target.closest('#bstyle,#ambr,[data-m],[data-ms]')) setTimeout(applyA11y, 0); });
 applyA11y();
