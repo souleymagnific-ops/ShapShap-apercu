@@ -19,7 +19,7 @@
 @media (prefers-color-scheme:dark){:root{--ink:#F5F5F7;--sub:#9A9AA2;--glass:rgba(30,30,34,.72);--card:#1C1C1E;--bg:#000;--line:rgba(255,255,255,.1);--terT:#30D158}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;}body{position:fixed;inset:0;height:auto;background:var(--bg);color:var(--ink);font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
 button,input,select{font:inherit;color:inherit;border:0;background:none}
 button{cursor:pointer}
 .glass{background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.8);backdrop-filter:blur(22px) saturate(1.8);border:.5px solid rgba(255,255,255,.35);box-shadow:0 8px 30px rgba(0,0,0,.14)}
@@ -667,7 +667,7 @@ function onTrack(id, dir, km) {
   return { ll: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], brg };
 }
 /* ---- État ---- */
-let F = 'all', modes = new Set(['TER', 'BRT']), selStation = store.get('n.station', { line: 'TER', name: 'Dakar' }), selVeh = null, amb = store.get('n.amb', 'auto');
+let F = 'all', modes = new Set(['TER', 'BRT']), selStation = (() => { const v = store.get('n.station', null); return v && typeof v.name === 'string' && !/[<>]/.test(v.name) ? v : { line: 'TER', name: 'Dakar' }; })(), selVeh = null, amb = store.get('n.amb', 'auto');
 const shown = (id) => modes.has(id) && (F === 'all' || F === id);
 let missions = new Set(store.get('n.miss', ['B1', 'B2']));
 const shownV = (v) => shown(v.id) && (v.id !== 'BRT' || missions.has(v.mission));
@@ -966,22 +966,24 @@ function renderSheet() {
   const q = $('#q').value.trim().toLowerCase();
   const nx = (id, n) => { const d = now(), x = ['out', 'back'].map((dir) => nextArrival(id, n, dir, [], d)).filter(Boolean).sort((a, b) => a.inMin - b.inMin)[0];
     return x ? (id === 'TER' ? 'TER' : x.mission) + ' → ' + esc(x.name.split('→').pop().trim()) + (x.inMin > 0 ? ' dans ' + fmtMinTxt(x.inMin) : ' à quai') : 'plus de départ aujourd’hui'; };
-  const row = (id, n, sub, icon) => `<div class="dep press" data-st="${id}|${esc(n)}"><span class="sico" style="background:${icon ? 'var(--line)' : id === 'TER' ? 'rgba(0,166,81,.15)' : 'rgba(255,122,26,.15)'}">${icon || (id === 'TER' ? '🚆' : '🚌')}</span><span class="to">${n}<small>${sub}</small></span><span style="color:var(--sub)">›</span></div>`;
+  const row = (id, n, sub, icon, raw) => `<div class="dep press" data-st="${id}|${esc(raw ?? n)}"><span class="sico" style="background:${icon ? 'var(--line)' : id === 'TER' ? 'rgba(0,166,81,.15)' : 'rgba(255,122,26,.15)'}">${icon || (id === 'TER' ? '🚆' : '🚌')}</span><span class="to">${n}<small>${sub}</small></span><span style="color:var(--sub)">›</span></div>`;
   if (q) {
     const hits = [], hl = (n) => { const i = n.toLowerCase().indexOf(q); return esc(n.slice(0, i)) + '<mark>' + esc(n.slice(i, i + q.length)) + '</mark>' + esc(n.slice(i + q.length)); };
     for (const id of ['TER', 'BRT']) for (const s of LINES[id].stations) if (s.name.toLowerCase().includes(q)) hits.push([id, s.name]);
     hits.sort((a, b) => a[1].toLowerCase().indexOf(q) - b[1].toLowerCase().indexOf(q));
-    $('#sbody').innerHTML = hits.length ? '<div class="sec"><span>Suggestions</span></div>' + hits.slice(0, 12).map(([id, n]) => row(id, hl(n), (id === 'TER' ? 'Gare TER' : 'Station BRT') + ' · ' + nx(id, n))).join('') : '<div class="empty">Aucune gare ni station ne correspond.</div>';
+    $('#sbody').innerHTML = hits.length ? '<div class="sec"><span>Suggestions</span></div>' + hits.slice(0, 12).map(([id, n]) => row(id, hl(n), (id === 'TER' ? 'Gare TER' : 'Station BRT') + ' · ' + nx(id, n), null, n)).join('') : '<div class="empty">Aucune gare ni station ne correspond.</div>';
     return;
   }
   if (qFocus) {
     // Avant de taper : la gare la plus proche (si on connaît la position) et les gares récentes.
     let html = '';
     if (lastPos) { let b = null, bd = 1e9; for (const id of ['TER', 'BRT']) for (const st of LINES[id].stations) { const p = onTrack(id, 'out', st.km).ll, d = dist(p, lastPos); if (d < bd) { bd = d; b = [id, st.name]; } }
-      if (b) html += '<div class="sec"><span>À proximité</span></div>' + row(b[0], esc(b[1]), (bd < 1 ? Math.round(bd * 1000) + ' m' : bd.toFixed(1) + ' km') + ' · ' + nx(b[0], b[1]), '🎯'); }
+      if (b) html += '<div class="sec"><span>À proximité</span></div>' + row(b[0], esc(b[1]), (bd < 1 ? Math.round(bd * 1000) + ' m' : bd.toFixed(1) + ' km') + ' · ' + nx(b[0], b[1]), '🎯', b[1]); }
     const rec = store.get('n.recent', []).filter((r) => LINES[r[0]] && LINES[r[0]].stations.some((x) => x.name === r[1]));
-    if (rec.length) html += '<div class="sec"><span>Récents</span></div>' + rec.map(([id, n]) => row(id, esc(n), (id === 'TER' ? 'Gare TER' : 'Station BRT') + ' · ' + nx(id, n), '🕘')).join('');
-    $('#sbody').innerHTML = html || '<div class="empty">Tape le nom d’une gare TER ou d’une station BRT.</div>';
+    if (rec.length) html += '<div class="sec"><span>Récents</span></div>' + rec.slice(0, 3).map(([id, n]) => row(id, esc(n), (id === 'TER' ? 'Gare TER' : 'Station BRT') + ' · ' + nx(id, n), '🕘', n)).join('');
+    // Puis toutes les gares desservies, ligne par ligne (dans l'ordre du trajet), avec le prochain passage.
+    for (const id of ['TER', 'BRT']) if (shown(id)) html += `<div class="sec"><span>${id === 'TER' ? 'Gares du TER' : 'Stations du BRT'}</span><span style="color:${COLOR[id]}">${LINES[id].stations.length}</span></div>` + LINES[id].stations.map((st) => row(id, esc(st.name), nx(id, st.name), null, st.name)).join('');
+    $('#sbody').innerHTML = html;
     return;
   }
   const { line, name } = selStation, deps = depsOf(line, name);
@@ -995,6 +997,11 @@ $('#q').addEventListener('focus', () => { qFocus = true; setH(snaps()[1], true);
   // Position seulement si déjà autorisée (pas de demande surprise en tapant dans la recherche).
   try { navigator.permissions.query({ name: 'geolocation' }).then((r) => { if (r.state === 'granted') navigator.geolocation.getCurrentPosition((p) => { lastPos = [p.coords.longitude, p.coords.latitude]; if (qFocus && !$('#q').value) renderSheet(); }); }).catch(() => {}); } catch {} });
 $('#q').addEventListener('blur', () => setTimeout(() => { qFocus = false; if (!$('#q').value) renderSheet(); }, 250));
+// iPhone (appli sur l'écran d'accueil) : après le clavier, la page peut rester décalée ou rétrécie et laisser une bande noire en bas.
+const unshift = () => { window.scrollTo(0, 0); document.body.scrollTop = 0; map.resize(); setH(h, false); };
+document.addEventListener('focusout', () => setTimeout(unshift, 120));
+if (window.visualViewport) visualViewport.addEventListener('resize', () => { if (Math.abs(visualViewport.height - innerHeight) < 40) unshift(); });
+window.addEventListener('resize', () => setTimeout(unshift, 60));
 $('#sbody').addEventListener('click', (e) => { const r = e.target.closest('[data-st]'); if (!r) return; const [id, n] = r.dataset.st.split('|'); $('#q').value = ''; $('#q').blur(); pickStation(id, n, true); });
 // En zoomant sur une gare ou une station, la feuille affiche ses passages : ce qu'on lit correspond à ce qu'on voit.
 map.on('moveend', () => {
