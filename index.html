@@ -1094,7 +1094,8 @@ const dakarBld = () => (S.bstyle === 'dakar' || (S.bstyle === 'auto' && lodNow()
 const vis = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
 function applyBuildings() {
   const dk = dakarBld() && bMode === '1' && !S.sat;
-  try { map.setConfigProperty('basemap', 'show3dObjects', bMode === '1'); map.setConfigProperty('basemap', 'showBuildings', bMode !== 'x' && !dk); } catch {}
+  // Couleurs de Dakar : on masque les bâtiments (et monuments) 3D de Mapbox, sinon les deux volumes se superposent et scintillent.
+  try { map.setConfigProperty('basemap', 'show3dObjects', bMode === '1'); map.setConfigProperty('basemap', 'show3dBuildings', bMode === '1' && !dk); map.setConfigProperty('basemap', 'show3dLandmarks', bMode === '1' && !dk); } catch {}
   vis('dk-bld', dk);
 }
 /** Couleurs de Dakar : nos propres volumes (données bâtiments Mapbox), façades ocre, sable, blanc cassé, rose, jaune et vert pâle. */
