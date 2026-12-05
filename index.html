@@ -19,7 +19,7 @@ button{cursor:pointer}
 .view{position:absolute;inset:0;transition:opacity .3s,transform .35s cubic-bezier(.2,.9,.2,1)}
 .view.off{opacity:0;transform:scale(.985);pointer-events:none}
 #map{position:absolute;inset:0}
-.mapboxgl-ctrl-bottom-left,.mapboxgl-ctrl-bottom-right{bottom:calc(env(safe-area-inset-bottom) + 84px)!important}
+.mapboxgl-ctrl-bottom-left,.mapboxgl-ctrl-bottom-right{bottom:calc(env(safe-area-inset-bottom) + 92px + var(--sh,290px))!important;transition:bottom .45s cubic-bezier(.2,.95,.25,1)}
 .top{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px;align-items:center;pointer-events:none}
 .top>*{pointer-events:auto}
 .city{display:flex;align-items:center;gap:9px;padding:6px 14px 6px 6px;border-radius:24px;font-weight:700;font-size:17px}
@@ -82,6 +82,8 @@ button{cursor:pointer}
 .vm{display:flex;align-items:center;gap:0;cursor:pointer;transition:transform .2s}
 .vm b{display:grid;place-items:center;min-width:34px;height:24px;padding:0 6px;border-radius:12px;color:#fff;font:800 11px/1 -apple-system,system-ui,sans-serif;border:2.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3)}
 .vm i{width:0;height:0;border:6px solid transparent;margin-left:-3px}
+.z0 .vm b{min-width:0;width:13px;height:13px;padding:0;font-size:0;border-width:2px}.z0 .vm i{display:none}
+.z1 .vm b{min-width:26px;height:18px;font-size:9px;border-width:2px}.z1 .vm i{border-width:4px}
 .vm.sel b{box-shadow:0 0 0 4px rgba(10,132,255,.45),0 2px 8px rgba(0,0,0,.3)}
 /* pages */
 .page{position:absolute;inset:0;overflow:auto;padding:calc(env(safe-area-inset-top) + 18px) 16px 130px;background:var(--bg)}
@@ -611,6 +613,8 @@ for (const id of ['TER', 'BRT']) {
 const map = new mapboxgl.Map({ container: 'map', style: 'mapbox://styles/mapbox/standard', config: { basemap: { lightPreset: ambPreset(amb), showPointOfInterestLabels: true, showTransitLabels: false } },
   center: [-17.44, 14.70], zoom: 12.6, pitch: 55, bearing: -20, attributionControl: true, logoPosition: 'bottom-left', projection: 'mercator' });
 let ready = false;
+const zcls = () => { const z = map.getZoom(), el = $('#v-carte'); el.classList.toggle('z0', z < 12.3); el.classList.toggle('z1', z >= 12.3 && z < 14.2); };
+map.on('zoom', zcls);
 map.on('style.load', () => {
   map.addSource('lines', { type: 'geojson', data: lineFC });
   map.addSource('stations', { type: 'geojson', data: stFC });
@@ -623,7 +627,7 @@ map.on('style.load', () => {
   map.on('click', 'st', (e) => { const p = e.features[0].properties; pickStation(p.id, p.name, false); });
   map.on('mouseenter', 'st', () => (map.getCanvas().style.cursor = 'pointer'));
   map.on('mouseleave', 'st', () => (map.getCanvas().style.cursor = ''));
-  applyFilter(); ready = true; $('#boot').classList.add('gone');
+  applyFilter(); zcls(); ready = true; $('#boot').classList.add('gone');
 });
 map.on('error', () => {});
 setTimeout(() => $('#boot').classList.add('gone'), 6000);
@@ -688,8 +692,8 @@ function pickStation(line, name, fly) {
 setInterval(() => { if (!$('#q').value) renderSheet(); if (selVeh) renderVeh(); }, 5000);
 renderSheet();
 // Feuille à crans
-const sh = $('#sheet'), snaps = () => [168, 290, Math.min(430, innerHeight * 0.46)]; let h = 168, sy = null, h0 = 0;
-const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; };
+const sh = $('#sheet'), snaps = () => [212, 320, Math.min(430, innerHeight * 0.46)]; let h = 168, sy = null, h0 = 0;
+const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; document.documentElement.style.setProperty('--sh', v + 'px'); };
 setH(snaps()[1], true);
 sh.addEventListener('pointerdown', (e) => { if (e.target.closest('input') || (e.target.closest('.body') && h > 200)) return; sy = e.clientY; h0 = h; sh.setPointerCapture(e.pointerId); });
 sh.addEventListener('pointermove', (e) => { if (sy == null) return; setH(Math.max(140, Math.min(innerHeight * 0.5, h0 + sy - e.clientY)), false); });
@@ -698,8 +702,8 @@ sh.addEventListener('pointerup', (e) => { if (sy == null) return; const moved = 
 map.on('click', () => { if (selVeh) closeVeh(); else setH(snaps()[0], true); });
 /* ---- Fiche véhicule ---- */
 let follow = false;
-function openVeh(key) { selVeh = key; follow = false; renderVeh(); $('#veh').classList.add('on'); sh.classList.add('hide'); }
-function closeVeh() { selVeh = null; follow = false; $('#veh').classList.remove('on'); sh.classList.remove('hide'); }
+function openVeh(key) { selVeh = key; follow = false; renderVeh(); $('#veh').classList.add('on'); sh.classList.add('hide'); document.documentElement.style.setProperty('--sh', $('#veh').offsetHeight + 'px'); }
+function closeVeh() { selVeh = null; follow = false; $('#veh').classList.remove('on'); sh.classList.remove('hide'); document.documentElement.style.setProperty('--sh', h + 'px'); }
 function renderVeh() {
   const v = lastList.find((x) => x.key === selVeh);
   if (!v) { closeVeh(); return; }
