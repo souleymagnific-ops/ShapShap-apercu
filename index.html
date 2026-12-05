@@ -86,6 +86,9 @@ button{cursor:pointer}
 .btns{display:flex;gap:8px;margin-top:12px}
 .btns button{flex:1;padding:13px;border-radius:16px;font-weight:800}
 .go{background:var(--ter);color:#fff}.ghost{background:var(--line)}
+.zx{display:flex;gap:4px;background:var(--line);border-radius:16px;padding:4px;flex:1.3}
+.zx button{flex:1;padding:9px 0;border-radius:12px;font-weight:800;font-size:15px;color:var(--sub);transition:background .2s,color .2s,transform .2s}
+.zx button.on{background:var(--lc);color:#fff;transform:scale(1.04);box-shadow:0 2px 8px rgba(0,0,0,.18)}
 /* marqueurs */
 .vm{display:flex;align-items:center;gap:0;cursor:pointer}
 .vm b{display:grid;place-items:center;min-width:34px;height:24px;padding:0 6px;border-radius:12px;color:#fff;font:800 11px/1 -apple-system,system-ui,sans-serif;border:2.5px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3)}
@@ -93,7 +96,7 @@ button{cursor:pointer}
 .z0 .vm b{min-width:0;width:13px;height:13px;padding:0;font-size:0;border-width:2px}.z0 .vm i{display:none}
 .z1 .vm b{min-width:26px;height:18px;font-size:9px;border-width:2px}.z1 .vm i{border-width:4px}
 .z3 .vm b{transform:translateY(-34px)}.z3 .vm i{display:none}
-.vm.sel b{box-shadow:0 0 0 4px rgba(10,132,255,.45),0 2px 8px rgba(0,0,0,.3)}
+.vm.vsel b{box-shadow:0 0 0 4px rgba(10,132,255,.45),0 2px 8px rgba(0,0,0,.3)}
 /* pages */
 .page{position:absolute;inset:0;overflow:auto;padding:calc(env(safe-area-inset-top) + 18px) 16px 130px;background:var(--bg)}
 .page h1{font-size:34px;margin:6px 4px 14px;letter-spacing:-.5px}
@@ -878,13 +881,13 @@ function frame(ts) {
       }
       m.setLngLat(p.ll);
       const arrow = m.getElement().querySelector('i'); arrow.style.transform = `rotate(${p.brg - 90 - map.getBearing()}deg)`;
-      m.getElement().classList.toggle('sel', v.key === selVeh);
+      m.getElement().classList.toggle('vsel', v.key === selVeh);
     }
     for (const [k, m] of markers) if (!seen.has(k)) { m.remove(); markers.delete(k); }
     $('#nlive').textContent = vs.length;
     if (map.getZoom() >= Z3D - 0.01) { const src = map.getSource('veh3d'); if (src) src.setData(cars3d(vs)); }
     if (ts - pplT > 60) { pplT = ts; const src = map.getSource('ppl'); if (src && (map.getZoom() >= 16 || pplOn)) { pplOn = map.getZoom() >= 16; src.setData(people(vs, Date.now())); } }
-    if (selVeh && follow) { const v = vs.find((x) => x.key === selVeh); if (v) map.easeTo({ center: onTrack(v.id, v.dir, v.km).ll, duration: 0 }); }
+    if (selVeh && follow && !gest) { const v = vs.find((x) => x.key === selVeh); if (v) followCam(v); }
   }
   requestAnimationFrame(frame);
 }
@@ -934,8 +937,31 @@ sh.addEventListener('pointerup', (e) => { if (sy == null) return; const moved = 
   setH(moved < 6 ? s[(s.indexOf(h0) + 1) % 3] ?? s[1] : s.reduce((a, b) => (Math.abs(b - h) < Math.abs(a - h) ? b : a)), true); });
 map.on('click', () => { if (selVeh) closeVeh(); else setH(snaps()[0], true); });
 /* ---- Fiche véhicule ---- */
-let follow = false;
-function openVeh(key) { selVeh = key; follow = false; renderVeh(); $('#veh').classList.add('on'); sh.classList.add('hide'); document.documentElement.style.setProperty('--sh', $('#veh').offsetHeight + 'px'); padMap($('#veh').offsetHeight); }
+let follow = false, fLvl = 2, fZoom = null, fBrg = null, gest = false;
+/* Suivi : la caméra colle au véhicule, tourne avec la voie (lissée) ; ×1 à ×4 rapprochent d'un coup, sans quitter le véhicule. */
+const FZ = [0, 15.8, 17.2, 18.4, 19.6];
+const angTo = (a, b) => ((((b - a) % 360) + 540) % 360) - 180;
+let fT = 0;
+function followCam(v) {
+  const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_; const k = (tau) => 1 - Math.exp(-dt / tau);
+  const sc = vScale(map.getZoom()), half = (CARS[v.id].length / 2) * CAR_LEN[v.id] * sc / 1000, rg = kmRange(v.id, v.dir), km = Math.max(rg[0] + half, Math.min(rg[1] - half, v.km));
+  // Cap pris sur 60 m de voie (pas sur un seul segment) pour que la caméra ne tremble pas dans les aiguillages.
+  const a = onTrack(v.id, v.dir, km - v.sign * 0.03).ll, b = onTrack(v.id, v.dir, km + v.sign * 0.03).ll;
+  const brg = (Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI;
+  fBrg = fBrg == null ? map.getBearing() : fBrg; fBrg += angTo(fBrg, brg) * k(0.7);
+  const z = map.getZoom(), zt = fLvl ? FZ[fLvl] : fZoom ?? z;
+  map.jumpTo({ center: apart(v.id, v.dir, onTrack(v.id, v.dir, km).ll, brg, sc), bearing: fBrg, zoom: z + (zt - z) * k(0.35), pitch: map.getPitch() + (64 - map.getPitch()) * k(0.5) });
+}
+function setFollow(on, lvl) { follow = on; if (lvl) fLvl = lvl; fBrg = null; fZoom = null; renderVeh(); }
+// Doigts sur la carte : on laisse faire (zoom, rotation) ; un glissé arrête le suivi, un pincement fixe le nouveau zoom.
+map.getCanvasContainer().addEventListener('touchstart', () => { gest = true; }, { passive: true });
+map.getCanvasContainer().addEventListener('touchend', (e) => { if (!e.touches.length) gest = false; }, { passive: true });
+map.getCanvasContainer().addEventListener('mousedown', () => { gest = true; });
+window.addEventListener('mouseup', () => { gest = false; });
+map.on('dragstart', (e) => { if (e.originalEvent && follow) setFollow(false); });
+map.on('zoomend', (e) => { if (e.originalEvent && follow) { fLvl = 0; fZoom = map.getZoom(); renderVeh(); } });
+map.on('rotateend', (e) => { if (e.originalEvent && follow) fBrg = map.getBearing(); });
+function openVeh(key) { selVeh = key; follow = false; fLvl = 2; renderVeh(); $('#veh').classList.add('on'); sh.classList.add('hide'); document.documentElement.style.setProperty('--sh', $('#veh').offsetHeight + 'px'); padMap($('#veh').offsetHeight); }
 function closeVeh() { selVeh = null; follow = false; $('#veh').classList.remove('on'); sh.classList.remove('hide'); document.documentElement.style.setProperty('--sh', h + 'px'); padMap(h); }
 function renderVeh() {
   const v = lastList.find((x) => x.key === selVeh);
@@ -948,11 +974,12 @@ function renderVeh() {
     <div style="flex:1;min-width:0"><div class="big">→ ${esc(v.term || '')}</div><div style="color:var(--sub);font-weight:600;font-size:14px">${v.here ? 'À quai à ' + esc(v.here) : v.next ? 'Prochain arrêt ' + esc(v.next.name) + ' · <b style="color:var(--terT)">' + (v.next.inMin < 1 ? 'arrive' : v.next.inMin + ' min') + '</b>' : ''}</div></div>
     <button class="press" id="vclose" style="width:34px;height:34px;border-radius:50%;background:var(--line);font-weight:800">✕</button></div>
     <div class="stops">${rest.map((s, i) => `<div class="st ${i === 0 ? 'now' : ''}">${esc(s.name)}<span>${clock2(tr.at(s.km) + off)}</span></div>`).join('')}</div>
-    <div class="btns"><button class="go press" id="vfollow" style="background:${COLOR[v.id]}">${follow ? 'Ne plus suivre' : 'Suivre'}</button><button class="ghost press" id="vzoom">Voir de près</button></div>
+    <div class="btns"><button class="go press" id="vfollow" style="background:${follow ? 'var(--line)' : COLOR[v.id]};color:${follow ? 'var(--ink)' : '#fff'}">${follow ? 'Arrêter le suivi' : 'Suivre'}</button>
+      <div class="zx" role="group" aria-label="Zoom sur le véhicule">${[1, 2, 3, 4].map((n) => `<button class="press ${follow && fLvl === n ? 'on' : ''}" data-zx="${n}" style="--lc:${COLOR[v.id]}">×${n}</button>`).join('')}</div></div>
     <p class="note" style="margin:10px 2px 0">${esc(v.name)} · horaire estimé</p>`;
   $('#vclose').onclick = closeVeh;
-  $('#vfollow').onclick = () => { follow = !follow; if (follow) map.easeTo({ zoom: Math.max(map.getZoom(), 15.5), pitch: 60, duration: 800 }); renderVeh(); };
-  $('#vzoom').onclick = () => { const p = onTrack(v.id, v.dir, v.km); map.flyTo({ center: p.ll, zoom: 17.2, pitch: 68, bearing: p.brg, duration: 1600 }); };
+  $('#vfollow').onclick = () => setFollow(!follow);
+  for (const b of $('#veh').querySelectorAll('[data-zx]')) b.onclick = () => setFollow(true, Number(b.dataset.zx));
 }
 /* ---- Filtres, boutons de carte, ambiance ---- */
 $$('.chip').forEach((c) => (c.onclick = () => { $$('.chip').forEach((x) => x.classList.toggle('on', x === c)); F = c.dataset.f; applyFilter(); }));
