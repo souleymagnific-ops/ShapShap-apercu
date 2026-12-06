@@ -1400,6 +1400,8 @@ const RENDU2_CFG = { colorLand: 'hsl(38, 10%, 91%)', colorGreenspace: 'hsl(105, 
   colorCommercial: 'hsl(30, 22%, 90%)', colorIndustrial: 'hsl(220, 8%, 88%)', colorEducation: 'hsl(42, 30%, 87%)', colorMedical: 'hsl(0, 30%, 90%)', roadsBrightness: 0.55 };
 function applyRendu2() { try { for (const [k, v] of Object.entries(RENDU2_CFG)) map.setConfigProperty('basemap', k, RENDU2 ? v : null); /* nos arbres (données réelles) remplacent ceux de Mapbox : pas de doublons */ map.setConfigProperty('basemap', 'show3dTrees', !RENDU2); } catch {} try { applyWx(); } catch {} }
 const map = new mapboxgl.Map({ container: 'map', style: 'mapbox://styles/mapbox/standard', config: { basemap: { lightPreset: ambPreset(amb), showPointOfInterestLabels: true, showTransitLabels: false } },
+  // Fluidité : rendu limité à 2 pixels par point (l'iPhone en a 3) → environ deux fois moins de pixels à calculer, différence à peine visible.
+  pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
   ...introCam(), attributionControl: true, logoPosition: 'bottom-left', projection: 'mercator' });
 // Ne touche à la caméra que si la marge change : setPadding interrompt une animation en cours (passage 2D/3D, vol vers une gare).
 const padMap = (v) => { if (intro) { padLater = v; return; } try { const b = Math.round(Math.min(innerHeight * 0.55, v + 90)), cur = map.getPadding(); if (cur.top === 110 && Math.round(cur.bottom) === b) return; map.setPadding({ top: 110, bottom: b, left: 0, right: 0 }); } catch {} };
@@ -1629,7 +1631,7 @@ map.on('style.load', () => {
     paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-emissive-strength': 1 } });
   // Arbres : seulement là où les données en indiquent (pas de décor inventé).
   map.addSource('arbres', { type: 'geojson', data: { type: 'FeatureCollection', features: ARBRES.map((a) => ({ type: 'Feature', properties: { model: 'arbre-' + a[2], s: a[3], rot: a[4] }, geometry: { type: 'Point', coordinates: [a[0], a[1]] } })) } });
-  map.addLayer({ id: 'arbres', type: 'model', source: 'arbres', slot: 'middle', minzoom: 14.5, filter: ['literal', RENDU2], layout: { 'model-id': ['get', 'model'] },
+  map.addLayer({ id: 'arbres', type: 'model', source: 'arbres', slot: 'middle', minzoom: 15, filter: ['literal', RENDU2], layout: { 'model-id': ['get', 'model'] },
     paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-scale': [['get', 's'], ['get', 's'], ['get', 's']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addSource('veh3d', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   // Nuit : halo des phares au sol, devant chaque véhicule.
@@ -1678,13 +1680,14 @@ function vehicles() {
   }
   return out;
 }
-let lastList = [], lastT = 0, pplT = 0, pplOn = false;
+let lastList = [], lastT = 0, pplT = 0, pplOn = false, vehT = 0, mkT = 0;
 function frame(ts) {
   if (!ready && ts - lastT > 1000) { lastT = ts; $('#nlive').textContent = vehicles().length; }
   if (ready) {
     if (ts - lastT > 1000 || !lastList.length) { lastT = ts; }
-    const vs = vehicles(); lastList = vs; const seen = new Set();
+    const vs = vehicles(); lastList = vs; const seen = new Set(), mk = follow || ts - mkT > 66; if (mk) mkT = ts;
     for (const v of vs) {
+      if (!mk && markers.has(v.key)) { seen.add(v.key); continue; } // étiquettes : 15 fois par seconde suffisent
       seen.add(v.key);
       const p = onTrack(v.id, v.dir, v.km);
       let m = markers.get(v.key);
@@ -1702,8 +1705,9 @@ function frame(ts) {
     }
     for (const [k, m] of markers) if (!seen.has(k)) { m.remove(); markers.delete(k); }
     $('#nlive').textContent = vs.length; { const nl = vs.filter((v) => fresh(v) === 'live').length, sm = $('#livep small'); const tx = nl ? `● ${nl} en direct · autres prévus` : 'horaires prévus'; if (sm.textContent !== tx) sm.textContent = tx; }
-    if (map.getZoom() >= Z3D - 0.01) { const src = map.getSource('veh3d'); if (src) src.setData(cars3d(vs)); }
-    if (ts - pplT > 60) { pplT = ts; const src = map.getSource('ppl'); if (src && (map.getZoom() >= 16 || pplOn)) { pplOn = map.getZoom() >= 16; src.setData(people(vs, Date.now())); } }
+    // Fluidité : rames 3D renvoyées à la carte 30 fois par seconde (à chaque image quand on suit un train), et seulement celles qui sont à l'écran.
+    if (map.getZoom() >= Z3D - 0.01 && (follow || ts - vehT > 33)) { vehT = ts; const src = map.getSource('veh3d'); if (src) { const b = map.getBounds(), m = 0.01; src.setData(cars3d(vs.filter((v) => { const ll = onTrack(v.id, v.dir, v.km).ll; return ll[0] > b.getWest() - m && ll[0] < b.getEast() + m && ll[1] > b.getSouth() - m && ll[1] < b.getNorth() + m; }))); } }
+    if (ts - pplT > 100) { pplT = ts; const src = map.getSource('ppl'); if (src && (map.getZoom() >= 16 || pplOn)) { pplOn = map.getZoom() >= 16; src.setData(people(vs, Date.now())); } }
     if (selVeh && follow && !gest) { const v = vs.find((x) => x.key === selVeh); if (v) followCam(v); }
   }
   requestAnimationFrame(frame);
@@ -2058,6 +2062,8 @@ function setAmb(a) {
   $('#ambLbl').textContent = a === 'auto' ? 'Auto · ' + AMBL[ambPreset('auto')].toLowerCase() : AMBL[a];
   $$('#ambr button').forEach((x) => x.classList.toggle('on', x.dataset.a === a));
   try { map.setConfigProperty('basemap', 'lightPreset', ambPreset(a)); if (map.getSource('dkb')) facadeImages(['night', 'dusk'].includes(ambPreset(a))); } catch {}
+  // Fenêtres des monuments : suivent aussi le passage jour/nuit automatique (avant, seulement au redémarrage).
+  if (map.getLayer('lm-n')) vis('lm-n', ['night', 'dusk'].includes(ambPreset(a)));
   lightsOn();
 }
 setAmb(amb);
@@ -2175,7 +2181,11 @@ function addDakarBuildings() {
       'fill-extrusion-height': ['to-number', ['get', 'height'], 6], 'fill-extrusion-base': ['to-number', ['get', 'min_height'], 0], 'fill-extrusion-vertical-gradient': true,
       'fill-extrusion-ambient-occlusion-intensity': 0.35, 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.6, 1] } });
   map.addLayer({ id: 'dk-bldn', type: 'fill-extrusion', source: 'dkb', 'source-layer': 'building', slot: 'middle', minzoom: 13, filter: DKF,
-    paint: { 'fill-extrusion-emissive-strength': 0.9, 'fill-extrusion-pattern': ['concat', 'facn', ['to-string', k]],
+    paint: { /* Nuit : les motifs de façade ne reçoivent pas la lumière dans Mapbox ; à la place, murs unis et lumière chaude des rues
+      qui monte le long des façades (éclairage public, vitrines), plus forte en bas, comme dans une ville le soir. */
+      'fill-extrusion-color': ['match', k, 0, '#2E3240', 1, '#30333F', 2, '#34374A', 3, '#2F313C', 4, '#323443', 5, '#2D3340', '#313443'],
+      'fill-extrusion-flood-light-color': '#FFB561', 'fill-extrusion-flood-light-intensity': 1,
+      'fill-extrusion-flood-light-wall-radius': ['min', 9, ['*', ['to-number', ['get', 'height'], 6], 0.6]], 'fill-extrusion-flood-light-ground-radius': 4,
       'fill-extrusion-height': ['to-number', ['get', 'height'], 6], 'fill-extrusion-base': ['to-number', ['get', 'min_height'], 0], 'fill-extrusion-vertical-gradient': true,
       'fill-extrusion-ambient-occlusion-intensity': 0.35, 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.6, 1] } });
   // Toit-terrasse uni posé sur chaque volume (la texture ne va que sur les façades).
