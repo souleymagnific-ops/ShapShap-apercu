@@ -1355,10 +1355,33 @@ for (const id of ['TER', 'BRT']) {
   for (const dir of ['out', 'back']) lineFC.features.push({ type: 'Feature', properties: { id }, geometry: { type: 'LineString', coordinates: TRACK[id][dir].c } });
   for (const s of LINES[id].stations) { const p = onTrack(id, 'out', s.km); stFC.features.push({ type: 'Feature', properties: { id, name: s.name }, geometry: { type: 'Point', coordinates: p.ll } }); }
 }
+/* ==== Ouverture « waouh » (comme Tracé) : la carte s'ouvre directement au cœur de la scène — une gare en 3D,
+   ses voyageurs, une rame qui arrive — au bon cadrage, puis la caméra glisse lentement. Un toucher l'arrête. ==== */
+const INTRO = { zoom: 16.9, pitch: 64 };
+const headingAt = (id, km) => { const a = onTrack(id, 'out', Math.max(0, km - 0.2)).ll, b = onTrack(id, 'out', km + 0.2).ll;
+  return (Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI; };
+/** Gare de la scène : celle où un TER est à quai ou arrive le plus vite ; Dakar par défaut. */
+function sceneStation() {
+  const st = LINES.TER.stations; let best = null;
+  try { for (const v of liveVehicles('TER', [], now(), [])) for (const s of st) { const d = Math.abs(v.km - s.km) - (v.sign * (s.km - v.km) >= 0 ? 0.3 : 0); if (!best || d < best.d) best = { d, s }; } } catch {}
+  return best && best.d < 2 ? best.s : st.find((s) => s.name === 'Dakar') || st[0];
+}
+const flatPref = () => { try { return JSON.parse(localStorage.getItem('n.set') || '{}').tilt === false; } catch { return false; } };
+function camAt(id, s, zoom, pitch) { const h = headingAt(id, s.km); return { center: onTrack(id, 'out', s.km + 0.12).ll, zoom, pitch: flatPref() ? 0 : pitch, bearing: h - 12 }; }
+function introCam() { try { const c = camAt('TER', sceneStation(), INTRO.zoom - 0.9, INTRO.pitch - 10); c.bearing += 45; return c; } catch { return { center: [-17.4325, 14.6719], zoom: 15.6, pitch: 54, bearing: 0 }; } }
+let intro = true, padLater = null;
+function endIntro() { if (!intro) return; intro = false; if (padLater != null) { const v = padLater; padLater = null; padMap(v); } }
+/** Glissement d'ouverture (rapproche, pivote, incline). */
+function runIntro(target) {
+  if (!intro) return;
+  const b = Math.round(Math.min(innerHeight * 0.55, (padLater ?? 150) + 90));
+  map.easeTo({ ...target, padding: { top: 110, bottom: b, left: 0, right: 0 }, duration: 5200, easing: (t) => 1 - Math.pow(1 - t, 3) });
+  map.once('moveend', () => { padLater = padLater ?? null; endIntro(); });
+}
 const map = new mapboxgl.Map({ container: 'map', style: 'mapbox://styles/mapbox/standard', config: { basemap: { lightPreset: ambPreset(amb), showPointOfInterestLabels: true, showTransitLabels: false } },
-  center: [-17.44, 14.70], zoom: 12.6, pitch: 55, bearing: -20, attributionControl: true, logoPosition: 'bottom-left', projection: 'mercator' });
+  ...introCam(), attributionControl: true, logoPosition: 'bottom-left', projection: 'mercator' });
 // Ne touche à la caméra que si la marge change : setPadding interrompt une animation en cours (passage 2D/3D, vol vers une gare).
-const padMap = (v) => { try { const b = Math.round(Math.min(innerHeight * 0.55, v + 90)), cur = map.getPadding(); if (cur.top === 110 && Math.round(cur.bottom) === b) return; map.setPadding({ top: 110, bottom: b, left: 0, right: 0 }); } catch {} };
+const padMap = (v) => { if (intro) { padLater = v; return; } try { const b = Math.round(Math.min(innerHeight * 0.55, v + 90)), cur = map.getPadding(); if (cur.top === 110 && Math.round(cur.bottom) === b) return; map.setPadding({ top: 110, bottom: b, left: 0, right: 0 }); } catch {} };
 let ready = false;
 const Z3D = 14.5;
 /** Échelle des modèles : un peu grossis de loin pour rester lisibles, taille réelle de près. */
@@ -1532,6 +1555,7 @@ function cars3d(vs) {
 } window.__map = map; window.__veh = () => lastList; window.__onTrack = (...a) => onTrack(...a); window.__real = () => REAL; window.__plat = () => PLAT; if (location.hostname === "localhost") window.__ev = (s) => eval(s);
 const zcls = () => { const z = map.getZoom(), el = $('#v-carte'); el.classList.toggle('z0', z < 12.3); el.classList.toggle('z1', z >= 12.3 && z < 14.2); el.classList.toggle('z3', z >= Z3D); };
 map.on('zoom', zcls);
+['mousedown', 'touchstart', 'wheel'].forEach((ev) => map.getCanvas().addEventListener(ev, () => { if (intro) { map.stop(); endIntro(); } }, { passive: true }));
 map.on('style.load', () => {
   map.addSource('lines', { type: 'geojson', data: lineFC });
   map.addSource('stations', { type: 'geojson', data: stFC });
@@ -1571,6 +1595,7 @@ map.on('style.load', () => {
     paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-scale': [['get', 's'], ['get', 's'], ['get', 's']], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-emissive-strength': 1 } });
   lightsOn(); applyCfg();
   applyFilter(); zcls(); ready = true; $('#boot').classList.add('gone');
+  setTimeout(() => runIntro(camAt('TER', sceneStation(), INTRO.zoom, INTRO.pitch)), 500);
 });
 map.on('error', () => {});
 setTimeout(() => $('#boot').classList.add('gone'), 6000);
@@ -1802,6 +1827,8 @@ function gotPos(p) {
   lastPos = [p.coords.longitude, p.coords.latitude]; const n = nearest(lastPos); geo = n && n.d <= NEAR_MAX ? 'ok' : 'far';
   if (!posMk) { const el = document.createElement('div'); el.className = 'me'; posMk = new mapboxgl.Marker({ element: el }).setLngLat(lastPos).addTo(map); } else posMk.setLngLat(lastPos);
   if (!route && !selStation && !qFocus) { renderSheet(); setH(snaps()[0], true); }
+  // À Dakar : la scène d'ouverture devient ta gare la plus proche (une seule fois).
+  if (geo === 'ok' && !gotPos.done) { gotPos.done = true; if (intro || !map.isMoving()) { try { const s = stOf(n.id, n.name); intro = true; map.stop(); runIntro(camAt(n.id, s, INTRO.zoom, INTRO.pitch)); } catch {} } }
 }
 function initGeo() {
   if (!navigator.geolocation) { geo = 'denied'; renderSheet(); return; }
@@ -1816,7 +1843,7 @@ function homeHTML() {
     return ask + fh + `<div class="sec"><span>🎯 Près de vous · ${esc(n.name)}</span><span style="color:${COLOR[n.id]}">${fmtD(n.d)} · ${walkMin(n.d)} min à pied</span></div>` +
       (deps.length ? deps.map((x) => `<div class="dep press" data-dest="${x.line}|${esc(x.to)}"><span class="tag" style="background:${COLOR[x.line]}">${esc(x.line === 'TER' ? 'TER' : x.n.mission)}</span><span class="to">→ ${esc(x.to)}<small>${esc(n.name)} · à ${clock2(x.n.at)} · 🕒 prévu</small></span><span class="min ${x.n.inMin > 6 ? 'later' : ''}">${fmtMin(x.n.inMin)}</span></div>`).join('') : '<div class="empty">Plus de départ aujourd’hui.</div>');
   }
-  if (geo === 'far') { const n = nearest(lastPos); return `<div class="empty">Tu es à ${fmtD(n.d)} de la gare la plus proche (${esc(n.name)}). Choisis ton départ et ta destination.</div>`; }
+  if (geo === 'far') { const n = nearest(lastPos); return n.d > 60 ? '<div class="empty">Tu n’es pas à Dakar en ce moment : choisis ton départ et ta destination.</div>' : `<div class="empty">Tu es à ${fmtD(n.d)} de la gare la plus proche (${esc(n.name)}). Choisis ton départ et ta destination.</div>`; }
   if (geo === 'denied') return '<div class="empty">Position non partagée : choisis ton départ et ta destination.</div>';
   return '';
 }
@@ -1902,7 +1929,7 @@ function pickStation(line, name, fly) {
   if (route) { route = null; selOpt = null; drawRoute(); }
   store.set('n.recent', [[line, name], ...store.get('n.recent', []).filter((r) => r[0] !== line || r[1] !== name)].slice(0, 4));
   selStation = { line, name }; store.set('n.station', selStation); renderSheet(); closeVeh(); setH(snaps()[1], true);
-  if (fly) { const s = LINES[line].stations.find((x) => x.name === name); if (s) map.flyTo({ center: onTrack(line, 'out', s.km).ll, zoom: 16, pitch: 60, duration: 1600 }); }
+  if (fly) { const s = LINES[line].stations.find((x) => x.name === name); if (s) map.flyTo({ center: onTrack(line, 'out', s.km).ll, zoom: INTRO.zoom, pitch: flat ? 0 : INTRO.pitch, duration: 1600 }); }
 }
 setInterval(() => { if (!$('#q').value) renderSheet(); if (selVeh) renderVeh(); }, 5000);
 renderSheet();
@@ -1965,7 +1992,7 @@ function renderVeh() {
 $$('.chip').forEach((c) => (c.onclick = () => { $$('.chip').forEach((x) => x.classList.toggle('on', x === c)); F = c.dataset.f; applyFilter(); }));
 let flat = false;
 $('#b2d').onclick = () => { flat = !flat; $('#b2d').textContent = flat ? '3D' : '2D'; map.easeTo({ pitch: flat ? 0 : 58, bearing: flat ? 0 : map.getBearing(), duration: 700 }); };
-$('#bloc').onclick = () => { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition((p) => { lastPos = [p.coords.longitude, p.coords.latitude]; map.flyTo({ center: lastPos, zoom: 15.5, duration: 1400 }); }, () => {}, { enableHighAccuracy: true, timeout: 8000 }); };
+$('#bloc').onclick = () => { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition((p) => { lastPos = [p.coords.longitude, p.coords.latitude]; map.flyTo({ center: lastPos, zoom: INTRO.zoom, pitch: flat ? 0 : INTRO.pitch, duration: 1400 }); }, () => {}, { enableHighAccuracy: true, timeout: 8000 }); };
 const AMBC = { auto: '#FFB347', dawn: '#FF8C69', day: '#FFB800', dusk: '#FF5E3A', night: '#5856D6' }, AMBL = { auto: 'Auto', dawn: 'Aube', day: 'Jour', dusk: 'Soir', night: 'Nuit' };
 /** Feux allumés au crépuscule et la nuit, éteints le jour. */
 function lightsOn() { const on = ['night', 'dusk'].includes(ambPreset(amb)) && (() => { try { return S.veh; } catch { return true; } })(); for (const id of ['veh3d-n', 'veh-glow']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); }
