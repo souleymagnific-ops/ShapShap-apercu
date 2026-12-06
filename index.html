@@ -1362,7 +1362,9 @@ for (const id of ['TER', 'BRT']) {
 }
 /* ==== Ouverture « waouh » (comme Tracé) : la carte s'ouvre directement au cœur de la scène — une gare en 3D,
    ses voyageurs, une rame qui arrive — au bon cadrage, puis la caméra glisse lentement. Un toucher l'arrête. ==== */
-const INTRO = { zoom: 16.9, pitch: 64 };
+/* Échelle « au cœur de l'action » calée sur Tracé : ~150 m de large au centre de l'écran.
+   À Dakar (lat. 14,7°) il faut ~0,55 niveau de zoom de plus qu'à Paris pour la même échelle. */
+const INTRO = { zoom: 17.6, pitch: 72 };
 const headingAt = (id, km) => { const a = onTrack(id, 'out', Math.max(0, km - 0.2)).ll, b = onTrack(id, 'out', km + 0.2).ll;
   return (Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI; };
 /** Gare de la scène : celle où un TER est à quai ou arrive le plus vite ; Dakar par défaut. */
@@ -1374,9 +1376,9 @@ function sceneStation() {
 const flatPref = () => { try { return JSON.parse(localStorage.getItem('n.set') || '{}').tilt === false; } catch { return false; } };
 function camAt(id, s, zoom, pitch) {
   // Terminus de Dakar : face à la gare historique, les quais du TER derrière.
-  if (id === 'TER' && s.name === 'Dakar') return { center: [-17.43322, 14.67566], zoom: zoom + 1.1, pitch: flatPref() ? 0 : pitch, bearing: -28 };
+  if (id === 'TER' && s.name === 'Dakar') return { center: [-17.43322, 14.67566], zoom: zoom + 0.25, pitch: flatPref() ? 0 : pitch, bearing: -28 };
   const h = headingAt(id, s.km); return { center: onTrack(id, 'out', s.km + 0.12).ll, zoom, pitch: flatPref() ? 0 : pitch, bearing: h - 12 }; }
-function introCam() { try { const c = camAt('TER', sceneStation(), 13.4, 25); c.bearing += 70; return c; } catch { return { center: [-17.4325, 14.6719], zoom: 15.6, pitch: 54, bearing: 0 }; } }
+function introCam() { try { const c = camAt('TER', sceneStation(), 14.6, 30); c.bearing += 70; return c; } catch { return { center: [-17.4325, 14.6719], zoom: 15.6, pitch: 54, bearing: 0 }; } }
 let intro = true, padLater = null, introTarget = null, booted = false;
 function endIntro() { if (!intro) return; intro = false; if (padLater != null) { const v = padLater; padLater = null; padMap(v); } }
 /** Glissement d'ouverture (rapproche, pivote, incline). */
@@ -1964,7 +1966,7 @@ map.on('click', () => { if (selVeh) closeVeh(); else setH(snaps()[0], true); });
 /* ---- Fiche véhicule ---- */
 let follow = false, fLvl = 2, fZoom = null, fBrg = null, gest = false;
 /* Suivi : la caméra colle au véhicule, tourne avec la voie (lissée) ; ×1 à ×4 rapprochent d'un coup, sans quitter le véhicule. */
-const FZ = [0, 15.8, 17.2, 18.4, 19.6];
+const FZ = [0, 16.9, 17.6, 18.4, 19.4];
 const angTo = (a, b) => ((((b - a) % 360) + 540) % 360) - 180;
 let fT = 0;
 function followCam(v) {
@@ -1975,7 +1977,7 @@ function followCam(v) {
   const brg = (Math.atan2((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * 180) / Math.PI;
   fBrg = fBrg == null ? map.getBearing() : fBrg; fBrg += angTo(fBrg, brg) * k(0.7);
   const z = map.getZoom(), zt = fLvl ? FZ[fLvl] : fZoom ?? z;
-  map.jumpTo({ center: apart(v.id, v.dir, onTrack(v.id, v.dir, km).ll, brg, sc), bearing: fBrg, zoom: z + (zt - z) * k(0.35), pitch: map.getPitch() + (64 - map.getPitch()) * k(0.5) });
+  map.jumpTo({ center: apart(v.id, v.dir, onTrack(v.id, v.dir, km).ll, brg, sc), bearing: fBrg, zoom: z + (zt - z) * k(0.35), pitch: map.getPitch() + (70 - map.getPitch()) * k(0.5) });
 }
 function setFollow(on, lvl) { follow = on; if (lvl) fLvl = lvl; fBrg = null; fZoom = null; renderVeh(); }
 // Doigts sur la carte : on laisse faire (zoom, rotation) ; un glissé arrête le suivi, un pincement fixe le nouveau zoom.
