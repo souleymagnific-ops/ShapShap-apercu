@@ -1955,7 +1955,7 @@ setInterval(() => { if (!$('#q').value) renderSheet(); if (selVeh) renderVeh(); 
 renderSheet();
 // Feuille à crans
 // Deux états : aperçu (recherche + prochain départ, la carte reste presque entière) et détails (tous les départs).
-const sh = $('#sheet'), snaps = () => [route ? 330 : selStation ? 146 : geo === 'ok' ? (consentOk === null ? 400 : 250) + Math.min(2, favs().length) * 64 : geo === 'far' || geo === 'denied' ? 132 : 78, Math.min(560, Math.round(innerHeight * 0.6))]; let h = 146, sy = null, h0 = 0;
+const sh = $('#sheet'), snaps = () => [route ? 330 : selStation ? 146 : geo === 'ok' ? (consentOk === null ? 400 : 250) + Math.min(2, favs().length) * 64 : 78 /* comme Tracé : rien que la barre de recherche, la carte d'abord */, Math.min(560, Math.round(innerHeight * 0.6))]; let h = 146, sy = null, h0 = 0;
 const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; sh.classList.toggle('peek', v < 200); document.documentElement.style.setProperty('--sh', v + 'px'); padMap(v); };
 setH(snaps()[0], true);
 sh.addEventListener('pointerdown', (e) => { if (e.target.closest('input') || (e.target.closest('.body') && h > 200)) return; sy = e.clientY; h0 = h; sh.setPointerCapture(e.pointerId); });
