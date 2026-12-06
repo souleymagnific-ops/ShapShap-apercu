@@ -1685,7 +1685,7 @@ function frame(ts) {
   if (!ready && ts - lastT > 1000) { lastT = ts; $('#nlive').textContent = vehicles().length; }
   if (ready) {
     if (ts - lastT > 1000 || !lastList.length) { lastT = ts; }
-    const vs = vehicles(); lastList = vs; const seen = new Set(), mk = follow || ts - mkT > 66; if (mk) mkT = ts;
+    const vs = vehicles(); lastList = vs; const seen = new Set(), mk = true; if (mk) mkT = ts;
     for (const v of vs) {
       if (!mk && markers.has(v.key)) { seen.add(v.key); continue; } // étiquettes : 15 fois par seconde suffisent
       seen.add(v.key);
@@ -1705,8 +1705,8 @@ function frame(ts) {
     }
     for (const [k, m] of markers) if (!seen.has(k)) { m.remove(); markers.delete(k); }
     $('#nlive').textContent = vs.length; { const nl = vs.filter((v) => fresh(v) === 'live').length, sm = $('#livep small'); const tx = nl ? `● ${nl} en direct · autres prévus` : 'horaires prévus'; if (sm.textContent !== tx) sm.textContent = tx; }
-    // Fluidité : rames 3D renvoyées à la carte 30 fois par seconde (à chaque image quand on suit un train), et seulement celles qui sont à l'écran.
-    if (map.getZoom() >= Z3D - 0.01 && (follow || ts - vehT > 33)) { vehT = ts; const src = map.getSource('veh3d'); if (src) { const b = map.getBounds(), m = 0.01; src.setData(cars3d(vs.filter((v) => { const ll = onTrack(v.id, v.dir, v.km).ll; return ll[0] > b.getWest() - m && ll[0] < b.getEast() + m && ll[1] > b.getSouth() - m && ll[1] < b.getNorth() + m; }))); } }
+    // Rames 3D : à chaque image (moins souvent, le train saccade), mais seulement celles qui sont à l'écran.
+    if (map.getZoom() >= Z3D - 0.01) { vehT = ts; const src = map.getSource('veh3d'); if (src) { const b = map.getBounds(), m = 0.01; src.setData(cars3d(vs.filter((v) => { const ll = onTrack(v.id, v.dir, v.km).ll; return ll[0] > b.getWest() - m && ll[0] < b.getEast() + m && ll[1] > b.getSouth() - m && ll[1] < b.getNorth() + m; }))); } }
     if (ts - pplT > 100) { pplT = ts; const src = map.getSource('ppl'); if (src && (map.getZoom() >= 16 || pplOn)) { pplOn = map.getZoom() >= 16; src.setData(people(vs, Date.now())); } }
     if (selVeh && follow && !gest) { const v = vs.find((x) => x.key === selVeh); if (v) followCam(v); }
   }
