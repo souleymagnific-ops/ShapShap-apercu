@@ -1394,7 +1394,17 @@ function runIntro(target) {
   map.easeTo({ ...target, padding: { top: 110, bottom: b, left: 0, right: 0 }, duration: 4600, easing: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) });
   map.once('moveend', () => { padLater = padLater ?? null; endIntro(); });
 }
-const map = new mapboxgl.Map({ container: 'map', style: 'mapbox://styles/mapbox/standard', config: { basemap: { lightPreset: ambPreset(amb), showPointOfInterestLabels: true, showTransitLabels: false } },
+/* Essai « Réaliste » (lien avec ?reel) : sol satellite, nos bâtiments texturés par-dessus, étalonnage couleur moins sableux. */
+const REEL = /[?&]reel/.test(location.search);
+function lutDakar() {
+  const N = 32, c = document.createElement('canvas'); c.width = N * N; c.height = N; const g = c.getContext('2d'), im = g.createImageData(N * N, N);
+  const f = (r, gg, b) => { const l = 0.2126 * r + 0.7152 * gg + 0.0722 * b, warm = Math.max(0, Math.min(1, (r - b) * 2.4)), sat = 1.08 - 0.5 * warm;
+    r = l + (r - l) * sat; gg = l + (gg - l) * sat; b = l + (b - l) * sat; r -= 0.015; b += 0.02;
+    const k = (x) => Math.max(0, Math.min(1, 0.5 + (x - 0.5) * 1.15)); return [k(r), k(gg), k(b)]; };
+  for (let y = 0; y < N; y++) for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const o = f(x / (N - 1), y / (N - 1), z / (N - 1)), i = (y * N * N + z * N + x) * 4; im.data[i] = o[0] * 255; im.data[i + 1] = o[1] * 255; im.data[i + 2] = o[2] * 255; im.data[i + 3] = 255; }
+  g.putImageData(im, 0, 0); return c.toDataURL('image/png');
+}
+const map = new mapboxgl.Map({ container: 'map', style: REEL ? 'mapbox://styles/mapbox/standard-satellite' : 'mapbox://styles/mapbox/standard', config: { basemap: { lightPreset: ambPreset(amb), showPointOfInterestLabels: true, showTransitLabels: false } },
   ...introCam(), attributionControl: true, logoPosition: 'bottom-left', projection: 'mercator' });
 // Ne touche à la caméra que si la marge change : setPadding interrompt une animation en cours (passage 2D/3D, vol vers une gare).
 const padMap = (v) => { if (intro) { padLater = v; return; } try { const b = Math.round(Math.min(innerHeight * 0.55, v + 90)), cur = map.getPadding(); if (cur.top === 110 && Math.round(cur.bottom) === b) return; map.setPadding({ top: 110, bottom: b, left: 0, right: 0 }); } catch {} };
@@ -1581,6 +1591,7 @@ const zcls = () => { const z = map.getZoom(), el = $('#v-carte'); el.classList.t
 map.on('zoom', zcls);
 ['mousedown', 'touchstart', 'wheel'].forEach((ev) => map.getCanvas().addEventListener(ev, () => { if (intro) { map.stop(); endIntro(); } }, { passive: true }));
 map.on('style.load', () => {
+  if (REEL) try { map.setColorTheme({ data: lutDakar() }); } catch {}
   map.addSource('lines', { type: 'geojson', data: lineFC });
   map.addSource('stations', { type: 'geojson', data: stFC });
   const w = (a, b) => ['interpolate', ['exponential', 1.5], ['zoom'], 11, a, 17, b];
@@ -2107,12 +2118,13 @@ function findPlaces(q) {
 }
 /* ---- Réglages ---- */
 const S = Object.assign({ bstyle: 'auto', lod: 'auto', veh: true, tilt: true, ppl: true, sat: false, wx: true, poi: true, calm: false, big: false, hc: false }, store.get('n.set', {}));
+if (REEL) S.sat = true;
 const saveS = () => store.set('n.set', S);
 const lodNow = () => (S.lod !== 'auto' ? S.lod : (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) ? 'eco' : 'high');
 const dakarBld = () => (S.bstyle === 'dakar' || (S.bstyle === 'auto' && lodNow() === 'high'));
 const vis = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
 function applyBuildings() {
-  const dk = dakarBld() && bMode === '1' && !S.sat;
+  const dk = (dakarBld() || REEL) && bMode === '1' && (!S.sat || REEL);
   // Couleurs de Dakar : on masque les bâtiments (et monuments) 3D de Mapbox, sinon les deux volumes se superposent et scintillent.
   try { map.setConfigProperty('basemap', 'show3dObjects', bMode === '1'); map.setConfigProperty('basemap', 'show3dBuildings', bMode === '1' && !dk); map.setConfigProperty('basemap', 'show3dLandmarks', bMode === '1' && !dk); } catch {}
   vis('dk-bld', dk && !facNight); vis('dk-bldn', dk && facNight); vis('dk-roof', dk);
