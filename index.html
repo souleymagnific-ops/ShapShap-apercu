@@ -2035,7 +2035,7 @@ function setAmb(a) {
   $$('#seg button').forEach((x) => { const on = x.dataset.a === a; x.classList.toggle('on', on); x.querySelector('b').style.background = on ? AMBC[a] : ''; });
   $('#ambLbl').textContent = a === 'auto' ? 'Auto · ' + AMBL[ambPreset('auto')].toLowerCase() : AMBL[a];
   $$('#ambr button').forEach((x) => x.classList.toggle('on', x.dataset.a === a));
-  try { map.setConfigProperty('basemap', 'lightPreset', ambPreset(a)); } catch {}
+  try { map.setConfigProperty('basemap', 'lightPreset', ambPreset(a)); if (map.getSource('dkb')) facadeImages(['night', 'dusk'].includes(ambPreset(a))); } catch {}
   lightsOn();
 }
 setAmb(amb);
@@ -2111,17 +2111,53 @@ function applyBuildings() {
   const dk = dakarBld() && bMode === '1' && !S.sat;
   // Couleurs de Dakar : on masque les bâtiments (et monuments) 3D de Mapbox, sinon les deux volumes se superposent et scintillent.
   try { map.setConfigProperty('basemap', 'show3dObjects', bMode === '1'); map.setConfigProperty('basemap', 'show3dBuildings', bMode === '1' && !dk); map.setConfigProperty('basemap', 'show3dLandmarks', bMode === '1' && !dk); } catch {}
-  vis('dk-bld', dk);
+  vis('dk-bld', dk && !facNight); vis('dk-bldn', dk && facNight); vis('dk-roof', dk);
 }
 /** Couleurs de Dakar : nos propres volumes (données bâtiments Mapbox), façades ocre, sable, blanc cassé, rose, jaune et vert pâle. */
+/* Textures de façades dessinées à la volée : enduit coloré, fenêtres à volets, bandeau d'étage, toit-terrasse.
+   Une version jour (vitres sombres) et une version nuit (fenêtres allumées au hasard). */
+let facNight = false;
+const FAC = ['#E0A262', '#EED6A8', '#F6EFE2', '#E2957E', '#E7C056', '#B9D4A8', '#E6C99A'];
+function facadeImg(col, night, seed) {
+  // Mapbox écrase la texture en hauteur sur les murs : on dessine donc des fenêtres hautes et étroites.
+  const W = 64, c = document.createElement('canvas'); c.width = c.height = W; const g = c.getContext('2d');
+  const dark = (h, f) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(h.slice(i, i + 2), 16) * f).toString(16).padStart(2, '0')).join('');
+  g.fillStyle = night ? dark(col, 0.22) : col; g.fillRect(0, 0, W, W);
+  let r = seed * 9301 + 49297; const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+  for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '255,255,255'},${night ? 0.02 : 0.04 + rnd() * 0.05})`; g.fillRect(rnd() * W, rnd() * W, 2, 2); }
+  g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, 0, W, 3); g.fillRect(0, 32, W, 3); // bandeaux d'étage
+  for (const y of [7, 39]) for (const x of [9, 41]) {
+    const lit = night && rnd() > 0.38;
+    if (!night) { g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(x - 2, y - 2, 18, 26); }
+    g.fillStyle = lit ? (rnd() > 0.5 ? '#FFC46B' : '#FFE2A6') : night ? '#11151d' : '#36414D'; g.fillRect(x, y, 14, 22);
+    if (!lit && !night) { g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(x + 2, y + 2, 4, 18); }
+    if (!night) { g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(x - 2, y + 22, 18, 2); }
+  }
+  return g.getImageData(0, 0, W, W);
+}
+function facadeImages(night) {
+  // Les motifs sont figés dans les tuiles : on garde deux jeux d'images (jour, nuit) et on bascule le nom du motif.
+  FAC.forEach((col, i) => { for (const n of [0, 1]) { const id = 'fac' + (n ? 'n' : '') + i; if (!map.hasImage(id)) map.addImage(id, facadeImg(col, !!n, i + 1 + n * 7), { pixelRatio: 1 }); } });
+  facNight = night; if (map.getLayer('dk-bld')) { const dk = map.getLayoutProperty('dk-bld', 'visibility') !== 'none' || map.getLayoutProperty('dk-bldn', 'visibility') !== 'none'; vis('dk-bld', dk && !night); vis('dk-bldn', dk && night); }
+}
 function addDakarBuildings() {
   if (map.getSource('dkb')) return;
+  facadeImages(['night', 'dusk'].includes(ambPreset(amb)));
   map.addSource('dkb', { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' });
   const k = ['%', ['+', ['to-number', ['id'], 0], ['round', ['*', ['to-number', ['get', 'height'], 6], 3.7]]], 7];
   map.addLayer({ id: 'dk-bld', type: 'fill-extrusion', source: 'dkb', 'source-layer': 'building', slot: 'middle', minzoom: 13, filter: ['==', ['get', 'extrude'], 'true'],
-    paint: { 'fill-extrusion-color': ['match', k, 0, '#E0A262', 1, '#EED6A8', 2, '#F6EFE2', 3, '#E2957E', 4, '#E7C056', 5, '#B9D4A8', '#E6C99A'],
+    paint: { 'fill-extrusion-pattern': ['concat', 'fac', ['to-string', k]],
       'fill-extrusion-height': ['to-number', ['get', 'height'], 6], 'fill-extrusion-base': ['to-number', ['get', 'min_height'], 0], 'fill-extrusion-vertical-gradient': true,
       'fill-extrusion-ambient-occlusion-intensity': 0.35, 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.6, 1] } });
+  map.addLayer({ id: 'dk-bldn', type: 'fill-extrusion', source: 'dkb', 'source-layer': 'building', slot: 'middle', minzoom: 13, filter: ['==', ['get', 'extrude'], 'true'],
+    paint: { 'fill-extrusion-emissive-strength': 0.9, 'fill-extrusion-pattern': ['concat', 'facn', ['to-string', k]],
+      'fill-extrusion-height': ['to-number', ['get', 'height'], 6], 'fill-extrusion-base': ['to-number', ['get', 'min_height'], 0], 'fill-extrusion-vertical-gradient': true,
+      'fill-extrusion-ambient-occlusion-intensity': 0.35, 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.6, 1] } });
+  // Toit-terrasse uni posé sur chaque volume (la texture ne va que sur les façades).
+  map.addLayer({ id: 'dk-roof', type: 'fill-extrusion', source: 'dkb', 'source-layer': 'building', slot: 'middle', minzoom: 13, filter: ['==', ['get', 'extrude'], 'true'],
+    paint: { 'fill-extrusion-color': ['match', k, 0, '#D9A46E', 1, '#E6D2AC', 2, '#ECE6DA', 3, '#D9A08E', 4, '#DDBF6E', 5, '#C2D3B4', '#DCC8A4'],
+      'fill-extrusion-base': ['to-number', ['get', 'height'], 6], 'fill-extrusion-height': ['+', ['to-number', ['get', 'height'], 6], 0.25],
+      'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 13.6, 1] } });
 }
 /* Météo réelle à Dakar (Open-Meteo, sans clé) : pluie, nuages, brume sèche d'harmattan (poussières). Rafraîchie toutes les 15 min. */
 let WX = null;
@@ -2160,7 +2196,7 @@ function applyA11y() {
 function applyCfg() {
   applyA11y();
   addDakarBuildings();
-  vis('veh3d', S.veh); vis('veh3d-n', S.veh && ['night', 'dusk'].includes(ambPreset(amb))); vis('veh-glow', S.veh && ['night', 'dusk'].includes(ambPreset(amb))); vis('lm-n', ['night', 'dusk'].includes(ambPreset(amb)));
+  vis('veh3d', S.veh); vis('veh3d-n', S.veh && ['night', 'dusk'].includes(ambPreset(amb))); vis('veh-glow', S.veh && ['night', 'dusk'].includes(ambPreset(amb))); vis('lm-n', ['night', 'dusk'].includes(ambPreset(amb))); if (map.getSource('dkb')) facadeImages(['night', 'dusk'].includes(ambPreset(amb)));
   try { map.setConfigProperty('basemap', 'showPointOfInterestLabels', S.poi); map.setConfigProperty('basemap', 'lightPreset', ambPreset(amb)); } catch {}
   applyLod(); applyWx();
 }
