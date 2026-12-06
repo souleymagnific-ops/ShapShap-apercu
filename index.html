@@ -98,6 +98,12 @@ mark{background:rgba(0,166,81,.2);color:inherit;border-radius:4px;padding:0 1px}
 /* fiche véhicule */
 #veh{position:absolute;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 84px);border-radius:28px;padding:16px;transform:translateY(calc(100% + 140px));visibility:hidden;transition:transform .5s cubic-bezier(.2,1.2,.3,1),visibility 0s .5s;max-height:62vh;overflow:auto}
 #veh.on{transform:none;visibility:visible;transition:transform .5s cubic-bezier(.2,1.2,.3,1)}
+#veh{padding-top:22px;touch-action:pan-x}
+.vgrab{position:absolute;top:0;left:0;right:0;height:22px;display:grid;place-items:center;cursor:grab}
+.vgrab::before{content:"";width:40px;height:5px;border-radius:3px;background:var(--line)}
+#veh.mini .stops,#veh.mini .vmeta,#veh.mini .vmeta ~ *{display:none!important}
+#veh.mini .btns{margin-top:12px}
+#veh.mini .th .big{font-size:18px}
 .th{display:flex;align-items:center;gap:12px}
 .th .big{font-size:21px;font-weight:800;line-height:1.15}
 .stops{position:relative;margin:14px 0 4px;padding-left:22px}
@@ -1956,7 +1962,7 @@ renderSheet();
 // Feuille à crans
 // Deux états : aperçu (recherche + prochain départ, la carte reste presque entière) et détails (tous les départs).
 const sh = $('#sheet'), snaps = () => [route ? 330 : selStation ? 146 : geo === 'ok' ? (consentOk === null ? 400 : 250) + Math.min(2, favs().length) * 64 : 78 /* comme Tracé : rien que la barre de recherche, la carte d'abord */, Math.min(560, Math.round(innerHeight * 0.6))]; let h = 146, sy = null, h0 = 0;
-const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; sh.classList.toggle('peek', v < 200); document.documentElement.style.setProperty('--sh', v + 'px'); padMap(v); };
+const setH = (v, anim) => { sh.style.transition = anim ? '' : 'none'; sh.style.height = v + 'px'; h = v; sh.classList.toggle('peek', v < 200); if (selVeh) return; /* la fiche du véhicule garde la main sur l'espace du bas */ document.documentElement.style.setProperty('--sh', v + 'px'); padMap(v); };
 setH(snaps()[0], true);
 sh.addEventListener('pointerdown', (e) => { if (e.target.closest('input') || (e.target.closest('.body') && h > 200)) return; sy = e.clientY; h0 = h; sh.setPointerCapture(e.pointerId); });
 sh.addEventListener('pointermove', (e) => { if (sy == null) return; setH(Math.max(70, Math.min(innerHeight * 0.62, h0 + sy - e.clientY)), false); });
@@ -1979,7 +1985,15 @@ function followCam(v) {
   const z = map.getZoom(), zt = fLvl ? FZ[fLvl] : fZoom ?? z;
   map.jumpTo({ center: apart(v.id, v.dir, onTrack(v.id, v.dir, km).ll, brg, sc), bearing: fBrg, zoom: z + (zt - z) * k(0.35), pitch: map.getPitch() + (70 - map.getPitch()) * k(0.5) });
 }
-function setFollow(on, lvl) { follow = on; if (lvl) fLvl = lvl; fBrg = null; fZoom = null; renderVeh(); }
+function setFollow(on, lvl) { const was = follow; follow = on; if (lvl) fLvl = lvl; fBrg = null; fZoom = null; renderVeh(); if (on && !was) vMini(true); }
+/* Fiche du véhicule : glisser vers le bas la réduit à une barre (le suivi continue et la carte se dégage), vers le haut la rouvre. */
+function vMini(on) { const el = $('#veh'); el.classList.toggle('mini', on); el.scrollTop = 0; requestAnimationFrame(() => { const hh = el.offsetHeight; document.documentElement.style.setProperty('--sh', hh + 'px'); padMap(hh); }); }
+{ const el = $('#veh'); let y0 = null, sc0 = 0;
+  el.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; sc0 = el.scrollTop; }, { passive: true });
+  el.addEventListener('touchmove', (e) => { if (y0 == null) return; const dy = e.touches[0].clientY - y0; if (sc0 <= 0 && dy > 0) el.style.transform = `translateY(${Math.min(dy, 160) * 0.6}px)`; }, { passive: true });
+  el.addEventListener('touchend', (e) => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; el.style.transform = ''; y0 = null;
+    if (dy > 40 && sc0 <= 0) vMini(true); else if (dy < -40 && el.classList.contains('mini')) vMini(false); });
+  el.addEventListener('click', (e) => { if (e.target.closest('#vgrab') || (el.classList.contains('mini') && e.target.closest('.th') && !e.target.closest('#vclose'))) vMini(!el.classList.contains('mini')); }); }
 // Doigts sur la carte : on laisse faire (zoom, rotation) ; un glissé arrête le suivi, un pincement fixe le nouveau zoom.
 map.getCanvasContainer().addEventListener('touchstart', () => { gest = true; }, { passive: true });
 map.getCanvasContainer().addEventListener('touchend', (e) => { if (!e.touches.length) gest = false; }, { passive: true });
@@ -1988,7 +2002,7 @@ window.addEventListener('mouseup', () => { gest = false; });
 map.on('dragstart', (e) => { if (e.originalEvent && follow) setFollow(false); });
 map.on('zoomend', (e) => { if (e.originalEvent && follow) { fLvl = 0; fZoom = map.getZoom(); renderVeh(); } });
 map.on('rotateend', (e) => { if (e.originalEvent && follow) fBrg = map.getBearing(); });
-function openVeh(key) { selVeh = key; follow = false; fLvl = 2; renderVeh(); $('#veh').classList.add('on'); sh.classList.add('hide'); document.documentElement.style.setProperty('--sh', $('#veh').offsetHeight + 'px'); padMap($('#veh').offsetHeight); }
+function openVeh(key) { selVeh = key; follow = false; fLvl = 2; $('#veh').classList.remove('mini'); renderVeh(); $('#veh').classList.add('on'); sh.classList.add('hide'); document.documentElement.style.setProperty('--sh', $('#veh').offsetHeight + 'px'); padMap($('#veh').offsetHeight); }
 function closeVeh() { selVeh = null; follow = false; $('#veh').classList.remove('on'); sh.classList.remove('hide'); document.documentElement.style.setProperty('--sh', h + 'px'); padMap(h); }
 function renderVeh() {
   const v = lastList.find((x) => x.key === selVeh);
@@ -1997,13 +2011,13 @@ function renderVeh() {
   const off = v.lvl ? v.lvl.off : 0, sign = v.sign;
   const rest = tr ? L.stations.filter((s) => serves(tr, s) && sign * (s.km - v.km) > -0.02 && sign * (tr.to - s.km) >= -1e-6).sort((a, b) => sign * (a.km - b.km)).slice(0, 6) : [];
   $('#veh').style.setProperty('--lc', COLOR[v.id]);
-  $('#veh').innerHTML = `<div class="th"><span class="tag" style="background:${COLOR[v.id]};font-size:15px;padding:8px 10px">${esc(v.id === 'TER' ? 'TER' : v.mission)}</span>
+  $('#veh').innerHTML = `<div class="vgrab" id="vgrab" aria-label="Agrandir ou réduire"></div><div class="th"><span class="tag" style="background:${COLOR[v.id]};font-size:15px;padding:8px 10px">${esc(v.id === 'TER' ? 'TER' : v.mission)}</span>
     <div style="flex:1;min-width:0"><div class="big">→ ${esc(v.term || '')}</div><div style="color:var(--sub);font-weight:600;font-size:14px">${v.here ? 'À quai à ' + esc(v.here) : v.next ? 'Prochain arrêt ' + esc(v.next.name) + ' · <b style="color:var(--terT)">' + (v.next.inMin < 1 ? 'arrive' : v.next.inMin + ' min') + '</b>' : ''}</div></div>
     <button class="press" id="vclose" style="width:34px;height:34px;border-radius:50%;background:var(--line);font-weight:800">✕</button></div>
     <div class="stops">${rest.map((s, i) => `<div class="st ${i === 0 ? 'now' : ''}">${esc(s.name)}<span>${clock2(tr.at(s.km) + off)}</span></div>`).join('')}</div>
     <div class="btns"><button class="go press" id="vfollow" style="background:${follow ? 'var(--line)' : COLOR[v.id]};color:${follow ? 'var(--ink)' : '#fff'}">${follow ? 'Arrêter le suivi' : 'Suivre'}</button>
       <div class="zx" role="group" aria-label="Zoom sur le véhicule">${[1, 2, 3, 4].map((n) => `<button class="press ${follow && fLvl === n ? 'on' : ''}" data-zx="${n}" style="--lc:${COLOR[v.id]}">×${n}</button>`).join('')}</div></div>
-    <div style="display:flex;align-items:center;gap:8px;margin:12px 2px 0;flex-wrap:wrap">${fresh(v) === 'live' ? `<span class="frb live"><i></i>En direct · ${agoTxt(v.lvl.upd)}</span>` : fresh(v) === 'old' ? `<span class="frb old">⚠︎ Position d’${agoTxt(v.lvl.upd).replace('il y a ', 'il y a ')}</span>` : '<span class="frb plan">🕒 Horaire prévu · position estimée</span>'}<span class="note" style="margin:0">${esc(v.name)}</span></div>`;
+    <div class="vmeta" style="display:flex;align-items:center;gap:8px;margin:12px 2px 0;flex-wrap:wrap">${fresh(v) === 'live' ? `<span class="frb live"><i></i>En direct · ${agoTxt(v.lvl.upd)}</span>` : fresh(v) === 'old' ? `<span class="frb old">⚠︎ Position d’${agoTxt(v.lvl.upd).replace('il y a ', 'il y a ')}</span>` : '<span class="frb plan">🕒 Horaire prévu · position estimée</span>'}<span class="note" style="margin:0">${esc(v.name)}</span></div>`;
   $('#vclose').onclick = closeVeh;
   $('#vfollow').onclick = () => setFollow(!follow);
   for (const b of $('#veh').querySelectorAll('[data-zx]')) b.onclick = () => setFollow(true, Number(b.dataset.zx));
