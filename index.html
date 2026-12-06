@@ -161,11 +161,13 @@ nav button{border-radius:28px;display:flex;flex-direction:column;align-items:cen
 nav button b{font-size:21px;line-height:1;transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
 nav button.on{color:var(--terT)}nav button.on b{transform:translateY(-1px) scale(1.12)}
 #hl{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/4);border-radius:28px;background:rgba(0,166,81,.15);transition:transform .45s cubic-bezier(.3,1.3,.5,1)}
-#boot{position:absolute;inset:0;display:grid;place-items:center;background:var(--bg);z-index:20;transition:opacity .5s}
+#boot{position:absolute;inset:0;display:grid;place-items:center;background:var(--bg);z-index:20;transition:opacity .8s}
 .pwr{text-align:center;font-size:12px;letter-spacing:.04em;opacity:.55;margin:18px 0 8px}.pwr b{font-weight:800;letter-spacing:.06em}
 #boot small{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 28px);left:0;right:0;text-align:center;font-size:12px;letter-spacing:.04em;opacity:.55}#boot small b{font-weight:800}
 #boot.gone{opacity:0;pointer-events:none}
-#boot .logo{width:72px;height:72px;border-radius:22px;font-size:34px}
+#boot .logo{width:72px;height:72px;border-radius:22px;font-size:34px;animation:bootIn .7s cubic-bezier(.2,1.4,.4,1) both}
+#boot small{animation:bootTx .6s .35s ease both}
+@keyframes bootIn{0%{transform:scale(.4);opacity:0}100%{transform:none;opacity:1}}@keyframes bootTx{0%{opacity:0;transform:translateY(6px)}100%{opacity:.55;transform:none}}
 </style>
 </head>
 <body>
@@ -1371,14 +1373,14 @@ function sceneStation() {
 }
 const flatPref = () => { try { return JSON.parse(localStorage.getItem('n.set') || '{}').tilt === false; } catch { return false; } };
 function camAt(id, s, zoom, pitch) { const h = headingAt(id, s.km); return { center: onTrack(id, 'out', s.km + 0.12).ll, zoom, pitch: flatPref() ? 0 : pitch, bearing: h - 12 }; }
-function introCam() { try { const c = camAt('TER', sceneStation(), INTRO.zoom - 0.9, INTRO.pitch - 10); c.bearing += 45; return c; } catch { return { center: [-17.4325, 14.6719], zoom: 15.6, pitch: 54, bearing: 0 }; } }
-let intro = true, padLater = null;
+function introCam() { try { const c = camAt('TER', sceneStation(), 13.4, 25); c.bearing += 70; return c; } catch { return { center: [-17.4325, 14.6719], zoom: 15.6, pitch: 54, bearing: 0 }; } }
+let intro = true, padLater = null, introTarget = null, booted = false;
 function endIntro() { if (!intro) return; intro = false; if (padLater != null) { const v = padLater; padLater = null; padMap(v); } }
 /** Glissement d'ouverture (rapproche, pivote, incline). */
 function runIntro(target) {
   if (!intro) return;
   const b = Math.round(Math.min(innerHeight * 0.55, (padLater ?? 150) + 90));
-  map.easeTo({ ...target, padding: { top: 110, bottom: b, left: 0, right: 0 }, duration: 5200, easing: (t) => 1 - Math.pow(1 - t, 3) });
+  map.easeTo({ ...target, padding: { top: 110, bottom: b, left: 0, right: 0 }, duration: 4600, easing: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) });
   map.once('moveend', () => { padLater = padLater ?? null; endIntro(); });
 }
 const map = new mapboxgl.Map({ container: 'map', style: 'mapbox://styles/mapbox/standard', config: { basemap: { lightPreset: ambPreset(amb), showPointOfInterestLabels: true, showTransitLabels: false } },
@@ -1597,8 +1599,9 @@ map.on('style.load', () => {
   map.addLayer({ id: 'veh3d-n', type: 'model', source: 'veh3d', slot: 'top', minzoom: Z3D - 0.01, filter: ['has', 'model'], layout: { 'model-id': ['concat', ['get', 'model'], '-n'] },
     paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-scale': [['get', 's'], ['get', 's'], ['get', 's']], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-emissive-strength': 1 } });
   lightsOn(); applyCfg();
-  applyFilter(); zcls(); ready = true; $('#boot').classList.add('gone');
-  setTimeout(() => runIntro(camAt('TER', sceneStation(), INTRO.zoom, INTRO.pitch)), 500);
+  applyFilter(); zcls(); ready = true;
+  // Écran d'accueil au moins 1,4 s, puis il s'efface pendant que la caméra plonge vers la gare.
+  setTimeout(() => { booted = true; $('#boot').classList.add('gone'); runIntro(introTarget || camAt('TER', sceneStation(), INTRO.zoom, INTRO.pitch)); }, Math.max(150, 1400 - performance.now()));
 });
 map.on('error', () => {});
 setTimeout(() => $('#boot').classList.add('gone'), 6000);
@@ -1831,7 +1834,7 @@ function gotPos(p) {
   if (!posMk) { const el = document.createElement('div'); el.className = 'me'; posMk = new mapboxgl.Marker({ element: el }).setLngLat(lastPos).addTo(map); } else posMk.setLngLat(lastPos);
   if (!route && !selStation && !qFocus) { renderSheet(); setH(snaps()[0], true); }
   // À Dakar : la scène d'ouverture devient ta gare la plus proche (une seule fois).
-  if (geo === 'ok' && !gotPos.done) { gotPos.done = true; if (intro || !map.isMoving()) { try { const s = stOf(n.id, n.name); intro = true; map.stop(); runIntro(camAt(n.id, s, INTRO.zoom, INTRO.pitch)); } catch {} } }
+  if (geo === 'ok' && !gotPos.done) { gotPos.done = true; if (intro || !map.isMoving()) { try { const s = stOf(n.id, n.name); introTarget = camAt(n.id, s, INTRO.zoom, INTRO.pitch); if (booted) { intro = true; map.stop(); runIntro(introTarget); } } catch {} } }
 }
 function initGeo() {
   if (!navigator.geolocation) { geo = 'denied'; renderSheet(); return; }
