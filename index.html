@@ -1394,8 +1394,8 @@ function runIntro(target) {
   map.easeTo({ ...target, padding: { top: 110, bottom: b, left: 0, right: 0 }, duration: 4600, easing: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) });
   map.once('moveend', () => { padLater = padLater ?? null; endIntro(); });
 }
-/* Rendu V2 (prototype, activé par ?rendu2) : palette du fond Mapbox Standard moins sableuse et mieux hiérarchisée. */
-let RENDU2 = /[?&]rendu2/.test(location.search);
+/* Rendu V2 (validé, par défaut) : palette du fond Mapbox Standard moins sableuse et mieux hiérarchisée. */
+let RENDU2 = !/[?&]classique/.test(location.search); // rendu V2 par défaut ; ?classique pour l'ancien rendu
 const RENDU2_CFG = { colorLand: 'hsl(38, 10%, 91%)', colorGreenspace: 'hsl(105, 34%, 74%)', colorRoads: 'hsl(222, 9%, 80%)', colorTrunks: 'hsl(222, 10%, 68%)', colorMotorways: 'hsl(214, 14%, 62%)',
   colorCommercial: 'hsl(30, 22%, 90%)', colorIndustrial: 'hsl(220, 8%, 88%)', colorEducation: 'hsl(42, 30%, 87%)', colorMedical: 'hsl(0, 30%, 90%)', roadsBrightness: 0.55 };
 function applyRendu2() { try { for (const [k, v] of Object.entries(RENDU2_CFG)) map.setConfigProperty('basemap', k, RENDU2 ? v : null); } catch {} try { applyWx(); } catch {} }
