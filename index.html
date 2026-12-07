@@ -5312,7 +5312,9 @@ let F = 'all', modes = new Set(LIDS), selStation = null /* rien d'affiché tant 
 const shown = (id) => (id !== 'BRT' || PREMIUM.BRT) && modes.has(id) && (F === 'all' || F === id);
 let missions = new Set(store.get('n.miss', ['B1', 'B2']));
 const shownV = (v) => shown(v.id) && (v.id !== 'BRT' || missions.has(v.mission));
-const now = () => new Date();
+const HTEST = (location.search.match(/[?&]heure=(\d{1,2})/) || [])[1]; // test : ?heure=12 rejoue la journée à 12 h (heure de Dakar)
+const T_OFF = HTEST ? (() => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), +HTEST, d.getUTCMinutes()) - d.getTime(); })() : 0;
+const now = () => new Date(Date.now() + T_OFF);
 const fmtMinTxt = (m) => (m < 60 ? m + ' min' : 'à ' + clock2(dakarMin(now()) + m));
 let lastPos = null;
 const fmtMin = (m) => (m < 1 ? '<span class="blink">À quai</span>' : m < 60 ? `${m}<small> min</small>` : clock2(dakarMin(now()) + m));
