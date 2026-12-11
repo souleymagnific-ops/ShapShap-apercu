@@ -51,9 +51,11 @@ function at(km) {
 }
 // Une rame = 4 voitures : tête, 2 intermédiaires, tête retournée en queue.
 function carsOf(t) {
-  const s = t.dir === 'out' ? 1 : -1, f = [];
+  const s = t.dir === 'out' ? 1 : -1, f = [], len = (4 * CAR_M) / 1000;
+  // La rame tient toujours entière sur la voie (terminus : garée entre les butoirs et le bout du quai).
+  const km = s > 0 ? Math.max(len, t.km) : Math.min(line.L - len, t.km);
   for (let i = 0; i < 4; i++) {
-    const p = at(t.km - s * ((i + 0.5) * CAR_M) / 1000), brg = p.brg + (s < 0 ? 180 : 0);
+    const p = at(km - s * ((i + 0.5) * CAR_M) / 1000), brg = p.brg + (s < 0 ? 180 : 0);
     f.push({ type: 'Feature', properties: { key: t.key, model: i === 0 || i === 3 ? 'ter-head' : 'ter-mid', rot: brg + ROT_OFF + (i === 3 ? 180 : 0) }, geometry: { type: 'Point', coordinates: p.ll } });
   }
   return f;
@@ -65,7 +67,14 @@ function drawTrains() {
 }
 // Lissage : chaque rame glisse vers sa position cible au lieu de sauter toutes les 2 s.
 function tick() {
-  for (const t of trains.values()) { const d = t.target - t.km; t.km = Math.abs(d) > 1.5 ? t.target : t.km + d * 0.06; }
+  // Fluidité : chaque rame avance à sa vitesse mesurée entre deux positions reçues (pas de saccade toutes les 2 s),
+  // avec une petite correction douce vers la position attendue.
+  const nowT = performance.now();
+  for (const t of trains.values()) {
+    const dt = Math.min(0.1, (nowT - (t.tf || nowT)) / 1000); t.tf = nowT;
+    const want = t.target + t.v * ((nowT - t.recv) / 1000);
+    if (Math.abs(want - t.km) > 1) t.km = want; else t.km += t.v * dt + (want - t.km) * Math.min(1, dt * 1.5);
+  }
   drawTrains();
   const t = follow && trains.get(follow);
   if (t && line) {
@@ -83,11 +92,22 @@ function onMessage(m) {
   if (!ready) { pending.push(m); return; }
   if (m.type === 'init') {
     line = measure(m.shape);
+    // Quais et abris de chaque gare, dans l'axe de la voie ; terminus : grand hall centré sur la rame garée.
+    const POLES = ['Colobane', 'Thiaroye', 'Rufisque', 'Diamniadio'], len = (4 * CAR_M) / 1000;
+    map.getSource('quais').setData({ type: 'FeatureCollection', features: m.stations.map((st) => {
+      const end = st.km < 0.01 || st.km > line.L - 0.01, km = end ? (st.km < 0.01 ? len / 2 : line.L - len / 2) : st.km, p = at(km);
+      return { type: 'Feature', properties: { model: 'ter-st-' + (end ? 'end' : POLES.includes(st.name) ? 'pole' : 'halt'), rot: p.brg + ROT_OFF + (st.km < 0.01 ? 180 : 0) }, geometry: { type: 'Point', coordinates: p.ll } };
+    }) });
     map.getSource('ter').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line.P } });
     map.getSource('gares').setData({ type: 'FeatureCollection', features: m.stations.map((s) => ({ type: 'Feature', properties: { name: s.name }, geometry: { type: 'Point', coordinates: [s.lng, s.lat] } })) });
   } else if (m.type === 'trains') {
     const seen = new Set();
-    for (const v of m.list) { seen.add(v.key); const t = trains.get(v.key); if (t) { t.target = v.km; t.dir = v.dir; } else trains.set(v.key, { key: v.key, km: v.km, target: v.km, dir: v.dir }); }
+    const nowT = performance.now();
+    for (const v of m.list) {
+      seen.add(v.key); const t = trains.get(v.key);
+      if (t) { const el = (nowT - t.recv) / 1000, nv = el > 0.3 ? (v.km - t.target) / el : t.v; t.v = Math.abs(nv) < 0.05 ? nv : 0; t.target = v.km; t.recv = nowT; t.dir = v.dir; }
+      else trains.set(v.key, { key: v.key, km: v.km, target: v.km, dir: v.dir, v: 0, recv: nowT });
+    }
     for (const k of [...trains.keys()]) if (!seen.has(k)) trains.delete(k);
   } else if (m.type === 'intro') {
     // Ouverture façon Tracé : on part de haut et de biais, puis on plonge sur la gare (4,6 s).
@@ -129,7 +149,7 @@ document.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)
 
 map.on('style.load', () => {
   const base = location.href.replace(/carte\/.*$/, 'models/');
-  for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n']) map.addModel(id, base + id + '.glb');
+  for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, base + id + '.glb');
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   const LM = [{ model: 'lm-gare-dakar', ll: [-17.433305, 14.6754935], hdg: 62.4, clip: 70 }];
   const empty = { type: 'FeatureCollection', features: [] };
@@ -138,9 +158,11 @@ map.on('style.load', () => {
   map.addSource('trains', { type: 'geojson', data: empty });
   map.addSource('me', { type: 'geojson', data: empty });
   map.addSource('route', { type: 'geojson', data: empty });
+  map.addSource('quais', { type: 'geojson', data: empty });
   map.addSource('lm', { type: 'geojson', data: { type: 'FeatureCollection', features: LM.map((m) => ({ type: 'Feature', properties: { model: m.model, rot: m.hdg + ROT_OFF }, geometry: { type: 'Point', coordinates: m.ll } })) } });
   map.addSource('lm-clip', { type: 'geojson', data: { type: 'FeatureCollection', features: LM.map((m) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * 2 * Math.PI; return [m.ll[0] + (m.clip * Math.cos(a)) / (111320 * Math.cos(m.ll[1] * Math.PI / 180)), m.ll[1] + (m.clip * Math.sin(a)) / 110574]; })] } })) } });
   map.addLayer({ id: 'lm-clip', type: 'clip', source: 'lm-clip', slot: 'middle', layout: { 'clip-layer-types': ['model', 'symbol'], 'clip-layer-scope': ['basemap'] } });
+  map.addLayer({ id: 'quais', type: 'model', source: 'quais', slot: 'middle', minzoom: 13, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'lm', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'lm-n', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
   map.addLayer({ id: 'ter-casing', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 12], 'line-emissive-strength': 1 } });
