@@ -17,7 +17,7 @@ html,body,#map{margin:0;height:100%;background:#EEF1EC;overflow:hidden}
 // Carte v2 de ShapShap, repartie de zéro : fond Mapbox Standard 3D, ligne TER, gares, rames Régiolis.
 // Pilotée par l'appli (messages « init », « trains », « camera », « me », « ambiance ») ; elle renvoie « station » et « train » au toucher.
 mapboxgl.accessToken = 'pk.eyJ1Ijoic291bGV5bWFnbmlmaWMiLCJhIjoiY214OXp6c3dpMG0wczJ5c2YyZGx5ZHBoZiJ9.ORyedyydtshBpgYN4v7QcQ';
-const BRAND = '#2140D8', CAR_M = 18, ROT_OFF = -90;
+const BRAND = '#2140D8', CAR_M = 18, ROT_OFF = -90, TRACK_GAP = 4.5; // voie retour à 4,5 m à gauche de la voie aller (tracés OSM des deux voies)
 const send = (o) => window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(o));
 const dakarHour = () => new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
 const preset = (h) => (h < 6 || h >= 20 ? 'night' : h < 7.5 ? 'dawn' : h >= 18.5 ? 'dusk' : 'day');
@@ -42,12 +42,14 @@ function measure(shape) {
   }
   return { P, C, L: C[C.length - 1] };
 }
-function at(km) {
+function at(km, side = 0) {
   const { P, C, L } = line; km = Math.max(0, Math.min(L, km));
   let i = 1; while (i < C.length - 1 && C[i] < km) i++;
   const a = P[i - 1], b = P[i], k = (km - C[i - 1]) / ((C[i] - C[i - 1]) || 1);
   const brg = (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180) / Math.PI;
-  return { ll: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], brg };
+  const ll = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+  if (side) { const r = (brg * Math.PI) / 180, m = side * TRACK_GAP; ll[0] -= (Math.cos(r) * m) / (111320 * Math.cos((ll[1] * Math.PI) / 180)); ll[1] += (Math.sin(r) * m) / 110574; }
+  return { ll, brg };
 }
 // Une rame = 4 voitures : tête, 2 intermédiaires, tête retournée en queue.
 function carsOf(t) {
@@ -55,7 +57,7 @@ function carsOf(t) {
   // La rame tient toujours entière sur la voie (terminus : garée entre les butoirs et le bout du quai).
   const km = s > 0 ? Math.max(len, t.km) : Math.min(line.L - len, t.km);
   for (let i = 0; i < 4; i++) {
-    const p = at(km - s * ((i + 0.5) * CAR_M) / 1000), brg = p.brg + (s < 0 ? 180 : 0);
+    const p = at(km - s * ((i + 0.5) * CAR_M) / 1000, s < 0 ? 1 : 0), brg = p.brg + (s < 0 ? 180 : 0);
     f.push({ type: 'Feature', properties: { key: t.key, model: i === 0 || i === 3 ? 'ter-head' : 'ter-mid', rot: brg + ROT_OFF + (i === 3 ? 180 : 0) }, geometry: { type: 'Point', coordinates: p.ll } });
   }
   return f;
@@ -79,11 +81,11 @@ function tick() {
   const t = follow && trains.get(follow);
   if (t && line) {
     const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_; const k = (tau) => 1 - Math.exp(-dt / tau);
-    const s = t.dir === 'out' ? 1 : -1, a = at(t.km - s * 0.03 - s * 0.036), b = at(t.km + s * 0.03 - s * 0.036);
+    const s = t.dir === 'out' ? 1 : -1, sd = s < 0 ? 1 : 0, a = at(t.km - s * 0.03 - s * 0.036, sd), b = at(t.km + s * 0.03 - s * 0.036, sd);
     const brg = (Math.atan2((b.ll[0] - a.ll[0]) * Math.cos((a.ll[1] * Math.PI) / 180), b.ll[1] - a.ll[1]) * 180) / Math.PI;
     fBrg = fBrg == null ? map.getBearing() : fBrg; fBrg += angTo(fBrg, brg) * k(0.7);
     const z = map.getZoom(), zt = FZ[fLvl] || z;
-    map.jumpTo({ center: at(t.km - s * 0.036).ll, bearing: fBrg, zoom: z + (zt - z) * k(0.35), pitch: flat ? 0 : map.getPitch() + (68 - map.getPitch()) * k(0.5), padding: { top: 0, bottom: padBottom, left: 0, right: 0 } });
+    map.jumpTo({ center: at(t.km - s * 0.036, sd).ll, bearing: fBrg, zoom: z + (zt - z) * k(0.35), pitch: flat ? 0 : map.getPitch() + (68 - map.getPitch()) * k(0.5), padding: { top: 0, bottom: padBottom, left: 0, right: 0 } });
   } else fT = 0;
   requestAnimationFrame(tick);
 }
@@ -95,7 +97,7 @@ function onMessage(m) {
     // Quais et abris de chaque gare, dans l'axe de la voie ; terminus : grand hall centré sur la rame garée.
     const POLES = ['Colobane', 'Thiaroye', 'Rufisque', 'Diamniadio'], len = (4 * CAR_M) / 1000;
     map.getSource('quais').setData({ type: 'FeatureCollection', features: m.stations.map((st) => {
-      const end = st.km < 0.01 || st.km > line.L - 0.01, km = end ? (st.km < 0.01 ? len / 2 : line.L - len / 2) : st.km, p = at(km);
+      const end = st.km < 0.01 || st.km > line.L - 0.01, km = end ? (st.km < 0.01 ? len / 2 : line.L - len / 2) : st.km, p = at(km, 0.5);
       return { type: 'Feature', properties: { model: 'ter-st-' + (end ? 'end' : POLES.includes(st.name) ? 'pole' : 'halt'), rot: p.brg + ROT_OFF + (st.km < 0.01 ? 180 : 0) }, geometry: { type: 'Point', coordinates: p.ll } };
     }) });
     map.getSource('ter').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line.P } });
@@ -147,6 +149,7 @@ function onMessage(m) {
 window.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
 document.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
 
+map.touchZoomRotate.disableRotation();
 map.on('style.load', () => {
   const base = location.href.replace(/carte\/.*$/, 'models/');
   for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, base + id + '.glb');
