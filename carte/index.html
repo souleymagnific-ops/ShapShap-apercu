@@ -22,13 +22,13 @@ const send = (o) => window.ReactNativeWebView && window.ReactNativeWebView.postM
 const dakarHour = () => new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
 const preset = (h) => (h < 6 || h >= 20 ? 'night' : h < 7.5 ? 'dawn' : h >= 18.5 ? 'dusk' : 'day');
 const map = new mapboxgl.Map({
-  container: 'map', style: 'mapbox://styles/mapbox/standard', center: [-17.4333, 14.6755], zoom: 12.4, pitch: 40, bearing: -28,
+  container: 'map', style: 'mapbox://styles/mapbox/standard', center: [-17.4400, 14.6900], zoom: 11.6, pitch: 0, bearing: 0,
   config: { basemap: { lightPreset: preset(dakarHour()), showPointOfInterestLabels: false, showTransitLabels: false, show3dObjects: true } },
   attributionControl: true, pitchWithRotate: true, maxPitch: 80,
 });
 let line = null, trains = new Map(), ready = false, pending = [];
 // Suivi d'un train : la caméra glisse avec lui (cap lissé sur 60 m de voie), niveaux de zoom ×1 à ×4 comme avant.
-const FZ = [0, 16.9, 17.6, 18.4, 19.4];
+const FZ = [0, 17.4, 18.1, 18.7, 19.4];
 let follow = null, fLvl = 2, fBrg = null, fT = 0, flat = false, padBottom = 0;
 const angTo = (a, b) => ((((b - a) % 360) + 540) % 360) - 180;
 const ease3 = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -113,9 +113,10 @@ function onMessage(m) {
     for (const k of [...trains.keys()]) if (!seen.has(k)) trains.delete(k);
   } else if (m.type === 'intro') {
     // Ouverture façon Tracé : on part de haut et de biais, puis on plonge sur la gare (4,6 s).
-    const tgt = { center: m.center, zoom: 17.6, pitch: flat ? 0 : 72, bearing: m.bearing ?? -28 };
-    map.jumpTo({ center: m.center, zoom: 14.6, pitch: flat ? 0 : 30, bearing: (m.bearing ?? -28) + 70 });
-    map.easeTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 }, duration: 4600, easing: ease3 });
+    // Comme Tracé : vue de toute la ville à plat, puis gros zoom direct jusqu'à l'échelle de la rue, en s'inclinant.
+    const tgt = { center: m.center, zoom: 18.1, pitch: flat ? 0 : 68, bearing: m.bearing ?? -28 };
+    map.jumpTo({ center: [-17.4400, 14.6900], zoom: 11.6, pitch: 0, bearing: 0 });
+    setTimeout(() => map.flyTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 }, duration: 3200, curve: 1.2, essential: true, easing: (t) => 1 - Math.pow(1 - t, 3) }), 350);
   } else if (m.type === 'follow') {
     follow = m.key; fLvl = m.lvl ?? fLvl; fBrg = null; padBottom = m.padBottom ?? padBottom;
   } else if (m.type === 'unfollow') {
@@ -167,8 +168,8 @@ map.on('style.load', () => {
   map.addLayer({ id: 'quais', type: 'model', source: 'quais', slot: 'middle', minzoom: 13, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'lm', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'lm-n', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
-  map.addLayer({ id: 'ter-casing', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 12], 'line-emissive-strength': 1 } });
-  map.addLayer({ id: 'ter-line', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': BRAND, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7], 'line-emissive-strength': 1 } });
+  map.addLayer({ id: 'ter-casing', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': '#FFFFFF', 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3.5, 16, 7], 'line-emissive-strength': 1 } });
+  map.addLayer({ id: 'ter-line', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': BRAND, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.45], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 4], 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'route-walk', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0B1F3A', 'line-width': 4, 'line-dasharray': [0, 2], 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'route-ride', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#FF8A3D', 'line-width': 9, 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', slot: 'top', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 9, 'circle-color': ['match', ['get', 'k'], 'b', '#FF8A3D', '#0B1F3A'], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
