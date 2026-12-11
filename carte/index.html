@@ -20,6 +20,7 @@ mapboxgl.accessToken = 'pk.eyJ1Ijoic291bGV5bWFnbmlmaWMiLCJhIjoiY214OXp6c3dpMG0wc
 const BRAND = '#2140D8', CAR_M = 18, ROT_OFF = -90, TRACK_GAP = 4.5; // voie retour à 4,5 m à gauche de la voie aller (tracés OSM des deux voies)
 const send = (o) => window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(o));
 const dakarHour = () => new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
+const night = () => ['night', 'dusk'].includes(map.getConfigProperty ? map.getConfigProperty('basemap', 'lightPreset') : '');
 const preset = (h) => (h < 6 || h >= 20 ? 'night' : h < 7.5 ? 'dawn' : h >= 18.5 ? 'dusk' : 'day');
 const map = new mapboxgl.Map({
   container: 'map', style: 'mapbox://styles/mapbox/standard', center: [-17.4400, 14.6900], zoom: 11.6, pitch: 0, bearing: 0,
@@ -29,7 +30,7 @@ const map = new mapboxgl.Map({
 let line = null, trains = new Map(), ready = false, pending = [];
 // Suivi d'un train : la caméra glisse avec lui (cap lissé sur 60 m de voie), niveaux de zoom ×1 à ×4 comme avant.
 const FZ = [0, 17.4, 18.1, 18.7, 19.4];
-let follow = null, fLvl = 2, fBrg = null, fT = 0, flat = false, padBottom = 0;
+let follow = null, fLvl = 2, fBrg = null, fT = 0, flat = false, padBottom = 0, calm = false;
 const angTo = (a, b) => ((((b - a) % 360) + 540) % 360) - 180;
 const ease3 = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -80,7 +81,7 @@ function tick() {
   drawTrains();
   const t = follow && trains.get(follow);
   if (t && line) {
-    const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_; const k = (tau) => 1 - Math.exp(-dt / tau);
+    const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_; const k = (tau) => (calm ? 1 : 1 - Math.exp(-dt / tau));
     const s = t.dir === 'out' ? 1 : -1, sd = s < 0 ? 1 : 0, a = at(t.km - s * 0.03 - s * 0.036, sd), b = at(t.km + s * 0.03 - s * 0.036, sd);
     const brg = (Math.atan2((b.ll[0] - a.ll[0]) * Math.cos((a.ll[1] * Math.PI) / 180), b.ll[1] - a.ll[1]) * 180) / Math.PI;
     fBrg = fBrg == null ? map.getBearing() : fBrg; fBrg += angTo(fBrg, brg) * k(0.7);
@@ -116,6 +117,7 @@ function onMessage(m) {
     // Comme Tracé : vue de toute la ville à plat, puis gros zoom direct jusqu'à l'échelle de la rue, en s'inclinant.
     const tgt = { center: m.center, zoom: 18.1, pitch: flat ? 0 : 68, bearing: m.bearing ?? -28 };
     map.jumpTo({ center: [-17.4400, 14.6900], zoom: 11.6, pitch: 0, bearing: 0 });
+    if (calm) { map.jumpTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 } }); return; }
     setTimeout(() => map.flyTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 }, duration: 3200, curve: 1.2, essential: true, easing: (t) => 1 - Math.pow(1 - t, 3) }), 350);
   } else if (m.type === 'follow') {
     follow = m.key; fLvl = m.lvl ?? fLvl; fBrg = null; padBottom = m.padBottom ?? padBottom;
@@ -126,6 +128,19 @@ function onMessage(m) {
   } else if (m.type === 'flat') {
     flat = !!m.on; map.easeTo({ pitch: flat ? 0 : 62, duration: 700 });
     try { map.setConfigProperty('basemap', 'show3dObjects', !flat); } catch (_) {}
+  } else if (m.type === 'display') {
+    // Réglages d'affichage : économie, contraste, animations réduites, trains et lieux visibles.
+    calm = !!m.calm;
+    try { map.setPixelRatio(m.eco ? 1.5 : Math.min(window.devicePixelRatio || 1, 2.5)); } catch (_) {}
+    for (const id of ['trains', 'lm', 'quais']) if (map.getLayer(id)) map.setPaintProperty(id, 'model-cast-shadows', !m.eco);
+    for (const id of ['trains', 'trains-n', 'trains-loin']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', m.showTrains ? (id === 'trains-n' ? (night() ? 'visible' : 'none') : 'visible') : 'none');
+    map.setPaintProperty('ter-line', 'line-opacity', m.contrast ? 1 : ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.45]);
+    map.setPaintProperty('ter-line', 'line-width', m.contrast ? ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7] : ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 4]);
+    try { map.setConfigProperty('basemap', 'showPointOfInterestLabels', !!m.showPoi); map.setConfigProperty('basemap', 'show3dTrees', !m.eco); } catch (_) {}
+  } else if (m.type === 'weather') {
+    // Météo réelle de Dakar : pluie animée, ou voile de brume d'harmattan quand la poussière est forte.
+    try { m.rain ? map.setRain({ density: 0.45, intensity: 0.9, color: '#9AA4B2', opacity: 0.55 }) : map.setRain(null); } catch (_) {}
+    try { map.setFog(m.dust ? { color: 'rgb(232, 218, 190)', 'high-color': 'rgb(214, 196, 160)', 'horizon-blend': 0.25, range: [0.4, 5] } : {}); } catch (_) {}
   } else if (m.type === 'north') {
     map.easeTo({ bearing: 0, duration: 600 });
   } else if (m.type === 'route') {
