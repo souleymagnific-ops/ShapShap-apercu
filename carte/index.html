@@ -197,11 +197,26 @@ map.on('style.load', () => {
   // Un glissé du doigt arrête le suivi ; un pincement garde le suivi mais fixe le nouveau zoom.
   map.on('dragstart', (e) => { if (e.originalEvent && follow) { follow = null; send({ type: 'unfollow' }); } });
   map.on('zoomend', (e) => { if (e.originalEvent && follow) { FZ[0] = map.getZoom(); fLvl = 0; send({ type: 'zoomlvl', lvl: 0 }); } });
-  map.on('click', 'gares', (e) => send({ type: 'station', name: e.features[0].properties.name }));
+  // Toucher : un train a priorité sur la gare. Les modèles 3D ne sont pas « interrogeables » de façon fiable,
+  // donc on projette chaque voiture à l'écran et on prend la plus proche du doigt (rayon 44 px, rames garées exclues).
+  const pickTrain = (pt) => {
+    let best = null, bd = 44 * 44;
+    for (const t of trains.values()) {
+      if (t.key.startsWith('garee-')) continue;
+      for (const c of line ? carsOf(t) : []) {
+        const q = map.project(c.geometry.coordinates), d = (q.x - pt.x) ** 2 + (q.y - pt.y) ** 2;
+        if (d < bd) { bd = d; best = t.key; }
+      }
+    }
+    return best;
+  };
   map.on('click', (e) => {
-    const f = map.queryRenderedFeatures([[e.point.x - 20, e.point.y - 20], [e.point.x + 20, e.point.y + 20]], { layers: ['trains', 'trains-loin'] });
-    if (f.length) send({ type: 'train', key: f[0].properties.key });
+    const k = pickTrain(e.point);
+    if (k) { send({ type: 'train', key: k }); return; }
+    const g = map.queryRenderedFeatures([[e.point.x - 16, e.point.y - 16], [e.point.x + 16, e.point.y + 16]], { layers: ['gares'] });
+    if (g.length) send({ type: 'station', name: g[0].properties.name });
   });
+  window.__pick = pickTrain;
   ready = true; pending.splice(0).forEach(onMessage);
   requestAnimationFrame(tick);
   send({ type: 'ready' });
