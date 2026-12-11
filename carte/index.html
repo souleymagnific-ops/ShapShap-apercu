@@ -31,6 +31,10 @@ let line = null, trains = new Map(), ready = false, pending = [];
 // Suivi d'un train : la caméra glisse avec lui (cap lissé sur 60 m de voie), niveaux de zoom ×1 à ×4 comme avant.
 const FZ = [0, 17.4, 18.1, 18.7, 19.4];
 let follow = null, fLvl = 2, fBrg = null, fT = 0, flat = false, padBottom = 0, calm = false;
+// Vues de suivi (zoom relatif au niveau ×1–×4, inclinaison, cap) : derrière le train, en cabine, de dessus, en hélicoptère.
+const VIEWS = { arriere: { dz: 0, pitch: 68, brg: 'train' }, cabine: { dz: 1.2, pitch: 78, brg: 'train', ahead: 0.045 }, dessus: { dz: -0.5, pitch: 0, brg: 'train' }, helico: { dz: -0.5, pitch: 62, brg: 'spin' } };
+let fView = 'arriere', fStart = 0, fE1 = 0, fE3 = 0, fFree = false, fZoom = null;
+const outQuart = (t) => 1 - Math.pow(1 - t, 4), inQuad = (t) => t * t;
 const angTo = (a, b) => ((((b - a) % 360) + 540) % 360) - 180;
 const ease3 = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -63,9 +67,17 @@ function carsOf(t) {
   }
   return f;
 }
+function planKm(p, wall) {
+  const x = (wall - p.t0) / p.step, n = p.km.length;
+  if (x <= 0) return p.km[0];
+  if (x >= n - 1) return p.km[n - 1];
+  const a = Math.floor(x), ka = p.km[a], kb = p.km[a + 1];
+  if (ka == null) return kb; if (kb == null) return ka;
+  return ka + (kb - ka) * (x - a);
+}
 function drawTrains() {
   if (!line || !map.getSource('trains')) return;
-  const f = []; for (const t of trains.values()) f.push(...carsOf(t));
+  const f = []; for (const t of trains.values()) if (!t.hidden) f.push(...carsOf(t));
   map.getSource('trains').setData({ type: 'FeatureCollection', features: f });
 }
 // Lissage : chaque rame glisse vers sa position cible au lieu de sauter toutes les 2 s.
@@ -73,20 +85,42 @@ function tick() {
   // Fluidité : chaque rame avance à sa vitesse mesurée entre deux positions reçues (pas de saccade toutes les 2 s),
   // avec une petite correction douce vers la position attendue.
   const nowT = performance.now();
+  const wall = Date.now();
   for (const t of trains.values()) {
     const dt = Math.min(0.1, (nowT - (t.tf || nowT)) / 1000); t.tf = nowT;
-    const want = t.target + t.v * ((nowT - t.recv) / 1000);
-    if (Math.abs(want - t.km) > 1) t.km = want; else t.km += t.v * dt + (want - t.km) * Math.min(1, dt * 1.5);
+    if (t.plan) {
+      // Comme Mini Tokyo 3D : la position est recalculée à chaque image à partir du parcours prévu
+      // (accélération, marche, freinage, arrêt en gare), pas devinée entre deux positions.
+      const k = planKm(t.plan, wall);
+      t.hidden = k == null; if (k == null) continue;
+      t.corr *= Math.exp(-dt / 0.6); t.km = k + t.corr;
+    } else {
+      const want = t.target + t.v * ((nowT - t.recv) / 1000);
+      if (Math.abs(want - t.km) > 1) t.km = want; else t.km += t.v * dt + (want - t.km) * Math.min(1, dt * 1.5);
+    }
   }
   drawTrains();
   const t = follow && trains.get(follow);
-  if (t && line) {
-    const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_; const k = (tau) => (calm ? 1 : 1 - Math.exp(-dt / tau));
-    const s = t.dir === 'out' ? 1 : -1, sd = s < 0 ? 1 : 0, a = at(t.km - s * 0.03 - s * 0.036, sd), b = at(t.km + s * 0.03 - s * 0.036, sd);
+  if (t && line && !t.hidden && !map.isZooming() && !map.isRotating()) {
+    const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_;
+    const fr = (f) => (calm ? 1 : 1 - Math.pow(1 - f, dt * 60)); // même douceur quel que soit le nombre d'images par seconde
+    const V = VIEWS[fView] || VIEWS.arriere, s = t.dir === 'out' ? 1 : -1, sd = s < 0 ? 1 : 0;
+    const a = at(t.km - s * 0.03 - s * 0.036, sd), b = at(t.km + s * 0.03 - s * 0.036, sd);
     const brg = (Math.atan2((b.ll[0] - a.ll[0]) * Math.cos((a.ll[1] * Math.PI) / 180), b.ll[1] - a.ll[1]) * 180) / Math.PI;
-    fBrg = fBrg == null ? map.getBearing() : fBrg; fBrg += angTo(fBrg, brg) * k(0.7);
-    const z = map.getZoom(), zt = FZ[fLvl] || z;
-    map.jumpTo({ center: at(t.km - s * 0.036, sd).ll, bearing: fBrg, zoom: z + (zt - z) * k(0.35), pitch: flat ? 0 : map.getPitch() + (68 - map.getPitch()) * k(0.5), padding: { top: 0, bottom: padBottom, left: 0, right: 0 } });
+    const cur = map.getCenter(), center = at(t.km - s * 0.036 + s * (V.ahead || 0), sd).ll;
+    const zt = fZoom ?? (FZ[fLvl] || FZ[2]) + V.dz, pt = flat ? 0 : V.pitch;
+    fBrg = fBrg == null ? map.getBearing() : fBrg;
+    let eo, ei;
+    if (fStart && !calm) {
+      // Entrée dans le suivi (1 s) : la position arrive vite puis ralentit, le zoom part doucement puis accélère.
+      const e = Math.min(1, (now_ - fStart) / 1000), t1 = outQuart(e), t3 = inQuad(e);
+      eo = 1 - (1 - t1) / (1 - fE1 || 1); ei = 1 - (1 - t3) / (1 - fE3 || 1); fE1 = t1; fE3 = t3;
+      if (e >= 1) { fStart = 0; eo = ei = 1; }
+    } else { fStart = 0; eo = 1; ei = fr(0.08); }
+    const bt = fFree ? map.getBearing() : V.brg === 'spin' ? fBrg + dt * 6 : brg;
+    fBrg += angTo(fBrg, bt) * (V.brg === 'spin' && !fFree ? 1 : fStart ? eo : fr(0.03));
+    const z = map.getZoom(), p = map.getPitch();
+    map.jumpTo({ center: [cur.lng + (center[0] - cur.lng) * eo, cur.lat + (center[1] - cur.lat) * eo], bearing: fBrg, zoom: z + (zt - z) * ei, pitch: p + (pt - p) * ei, padding: { top: 0, bottom: padBottom, left: 0, right: 0 } });
   } else fT = 0;
   requestAnimationFrame(tick);
 }
@@ -112,6 +146,18 @@ function onMessage(m) {
       else trains.set(v.key, { key: v.key, km: v.km, target: v.km, dir: v.dir, v: 0, recv: nowT });
     }
     for (const k of [...trains.keys()]) if (!seen.has(k)) trains.delete(k);
+  } else if (m.type === 'motion') {
+    // Parcours des 45 prochaines secondes de chaque train (1 point par seconde, horloge du téléphone).
+    const seen = new Set(), wall = Date.now();
+    for (const v of m.list) {
+      seen.add(v.key); const t = trains.get(v.key), k = planKm(v, wall);
+      if (t && k != null && !t.hidden) { t.corr = Math.abs(t.km - k) < 1 ? t.km - k : 0; t.plan = v; t.dir = v.dir; }
+      else trains.set(v.key, { key: v.key, dir: v.dir, plan: v, km: k ?? 0, corr: 0, hidden: k == null });
+    }
+    for (const [k, t] of [...trains]) if (!seen.has(k) && !k.startsWith('garee-') && (t.plan || m.replaceAll)) trains.delete(k);
+  } else if (m.type === 'parked') {
+    for (const k of [...trains.keys()]) if (k.startsWith('garee-')) trains.delete(k);
+    for (const v of m.list) trains.set(v.key, { key: v.key, dir: v.dir, km: v.km, target: v.km, v: 0, recv: performance.now() });
   } else if (m.type === 'intro') {
     // Ouverture façon Tracé : on part de haut et de biais, puis on plonge sur la gare (4,6 s).
     // Comme Tracé : vue de toute la ville à plat, puis gros zoom direct jusqu'à l'échelle de la rue, en s'inclinant.
@@ -120,9 +166,13 @@ function onMessage(m) {
     if (calm) { map.jumpTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 } }); return; }
     setTimeout(() => map.flyTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 }, duration: 3200, curve: 1.2, essential: true, easing: (t) => 1 - Math.pow(1 - t, 3) }), 350);
   } else if (m.type === 'follow') {
-    follow = m.key; fLvl = m.lvl ?? fLvl; fBrg = null; padBottom = m.padBottom ?? padBottom;
+    // Nouveau train : petite animation d'entrée. Changement de vue ou de zoom : la caméra glisse vers les nouveaux réglages.
+    if (follow !== m.key) { fStart = performance.now(); fE1 = fE3 = 0; fBrg = null; }
+    if ((m.view ?? fView) !== fView || (m.lvl ?? fLvl) !== fLvl) { fFree = false; fZoom = null; }
+    follow = m.key; fLvl = m.lvl ?? fLvl; fView = m.view ?? fView; padBottom = m.padBottom ?? padBottom;
+    map.dragPan.disable(); // pendant le suivi : on zoome et on tourne sans perdre le train ; toucher la carte arrête
   } else if (m.type === 'unfollow') {
-    follow = null;
+    follow = null; map.dragPan.enable();
   } else if (m.type === 'pad') {
     padBottom = m.bottom; if (!follow) map.easeTo({ padding: { top: 0, bottom: padBottom, left: 0, right: 0 }, duration: 400 });
   } else if (m.type === 'flat') {
@@ -195,8 +245,9 @@ map.on('style.load', () => {
   map.addLayer({ id: 'trains-loin', type: 'circle', source: 'trains', slot: 'top', maxzoom: 13, filter: ['==', ['get', 'model'], 'ter-head'], paint: { 'circle-radius': 6, 'circle-color': BRAND, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2, 'circle-emissive-strength': 1 } });
   map.addLayer({ id: 'me', type: 'circle', source: 'me', slot: 'top', paint: { 'circle-radius': 8, 'circle-color': '#2F6BFF', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
   // Un glissé du doigt arrête le suivi ; un pincement garde le suivi mais fixe le nouveau zoom.
-  map.on('dragstart', (e) => { if (e.originalEvent && follow) { follow = null; send({ type: 'unfollow' }); } });
-  map.on('zoomend', (e) => { if (e.originalEvent && follow) { FZ[0] = map.getZoom(); fLvl = 0; send({ type: 'zoomlvl', lvl: 0 }); } });
+  // Suivi : un pincement garde le train et fixe le nouveau zoom ; une rotation à deux doigts libère le cap.
+  map.on('zoomend', (e) => { if (e.originalEvent && follow) fZoom = map.getZoom(); });
+  map.on('rotateend', (e) => { if (e.originalEvent && follow) { fFree = true; fBrg = map.getBearing(); } });
   // Toucher : un train a priorité sur la gare. Les modèles 3D ne sont pas « interrogeables » de façon fiable,
   // donc on projette chaque voiture à l'écran et on prend la plus proche du doigt (rayon 44 px, rames garées exclues).
   const pickTrain = (pt) => {
@@ -213,6 +264,7 @@ map.on('style.load', () => {
   map.on('click', (e) => {
     const k = pickTrain(e.point);
     if (k) { send({ type: 'train', key: k }); return; }
+    if (follow) { follow = null; map.dragPan.enable(); send({ type: 'unfollow' }); return; }
     const g = map.queryRenderedFeatures([[e.point.x - 16, e.point.y - 16], [e.point.x + 16, e.point.y + 16]], { layers: ['gares'] });
     if (g.length) send({ type: 'station', name: g[0].properties.name });
   });
