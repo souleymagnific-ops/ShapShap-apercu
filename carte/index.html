@@ -24,7 +24,7 @@ const night = () => ['night', 'dusk'].includes(map.getConfigProperty ? map.getCo
 const preset = (h) => (h < 6 || h >= 20 ? 'night' : h < 7.5 ? 'dawn' : h >= 18.5 ? 'dusk' : 'day');
 const map = new mapboxgl.Map({
   container: 'map', style: 'mapbox://styles/mapbox/standard', center: [-17.4400, 14.6900], zoom: 11.6, pitch: 0, bearing: 0,
-  config: { basemap: { lightPreset: preset(dakarHour()), showPointOfInterestLabels: false, showTransitLabels: false, show3dObjects: true } },
+  config: { basemap: { lightPreset: preset(dakarHour()), showPointOfInterestLabels: false, showTransitLabels: false, show3dObjects: true, show3dBuildings: false } },
   attributionControl: true, pitchWithRotate: true, maxPitch: 80,
 });
 let line = null, trains = new Map(), ready = false, pending = [];
@@ -201,6 +201,7 @@ function onMessage(m) {
   } else if (m.type === 'flat') {
     flat = !!m.on; map.easeTo({ pitch: flat ? 0 : 62, duration: 700 });
     try { map.setConfigProperty('basemap', 'show3dObjects', !flat); } catch (_) {}
+    for (const id of ['bldg', 'decor', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || (id === 'decor-n' && !night()) ? 'none' : 'visible');
   } else if (m.type === 'display') {
     // Réglages d'affichage : économie, contraste, animations réduites, trains et lieux visibles.
     calm = !!m.calm;
@@ -235,7 +236,7 @@ function onMessage(m) {
   } else if (m.type === 'ambiance') {
     const p = m.preset === 'auto' ? preset(dakarHour()) : m.preset;
     map.setConfigProperty('basemap', 'lightPreset', p);
-    for (const id of ['trains-n', 'lm-n', 'trains-beam', 'ter-glow']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
+    for (const id of ['trains-n', 'lm-n', 'trains-beam', 'ter-glow', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
   }
 }
 window.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
@@ -246,6 +247,41 @@ map.on('style.load', () => {
   map.addModel('ter-tail', base + 'ter-head.glb?queue'); map.addModel('ter-tail-n', base + 'ter-tail-n.glb');
   for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, base + id + '.glb');
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
+  // Décor généré (essai) : bâtiments autour de la gare de Dakar, avec fenêtres ; de nuit, une partie s'allume.
+  const DECOR = [{ model: 'decor-gare-dakar', ll: [-17.433305, 14.6754935], r: 525 }];
+  for (const d of DECOR) { map.addModel(d.model, base + 'decor/' + d.model.replace('decor-', '') + '.glb'); map.addModel(d.model + '-n', base + 'decor/' + d.model.replace('decor-', '') + '-n.glb'); }
+  map.addSource('decor', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: DECOR.map((d) => ({ type: 'Feature', properties: { model: d.model }, geometry: { type: 'Point', coordinates: d.ll } })) } });
+  map.addSource('decor-clip', { type: 'geojson', data: { type: 'FeatureCollection', features: DECOR.map((d) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 49 }, (_, i) => { const a = (i / 48) * 2 * Math.PI; return [d.ll[0] + (d.r * Math.cos(a)) / (111320 * Math.cos((d.ll[1] * Math.PI) / 180)), d.ll[1] + (d.r * Math.sin(a)) / 110574]; })] } })) } });
+  // Les bâtiments Mapbox sont redessinés ici (mêmes données, affichées par Mapbox), sauf dans les zones de décor :
+  // c'est ce qui permet de leur laisser la place (on ne peut pas découper les bâtiments du fond de carte).
+  map.addSource('st8', { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' });
+  map.addLayer({ id: 'bldg', type: 'fill-extrusion', source: 'st8', 'source-layer': 'building', slot: 'middle', minzoom: 13,
+    filter: ['!=', ['get', 'underground'], 'true'],
+    paint: { 'fill-extrusion-color': '#E8E9EB', 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-base': ['get', 'min_height'], 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, 1], 'fill-extrusion-ambient-occlusion-intensity': 0.35, 'fill-extrusion-vertical-scale': 1 } });
+  map.addLayer({ id: 'decor', type: 'model', source: 'decor', slot: 'middle', minzoom: 13.5, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true, 'model-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 14.5, 1] } });
+  map.addLayer({ id: 'decor-n', type: 'model', source: 'decor', slot: 'middle', minzoom: 14, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
+  // Les bâtiments Mapbox dont le centre tombe dans une zone de décor sont masqués (repérés au fil du chargement des tuiles).
+  const hidden = new Set();
+  let hideT = 0;
+  const hideInDecor = () => {
+    clearTimeout(hideT);
+    hideT = setTimeout(() => {
+      const n0 = hidden.size;
+      for (const f of map.querySourceFeatures('st8', { sourceLayer: 'building' })) {
+        if (f.id == null || hidden.has(f.id)) continue;
+        const ring = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates[0][0] : null;
+        if (!ring) continue;
+        let x = 0, y = 0; for (const c of ring) { x += c[0]; y += c[1]; } x /= ring.length; y /= ring.length;
+        for (const d of DECOR) {
+          const dx = (x - d.ll[0]) * 111320 * Math.cos((d.ll[1] * Math.PI) / 180), dy = (y - d.ll[1]) * 110574;
+          if (dx * dx + dy * dy < (d.r - 15) ** 2) { hidden.add(f.id); break; }
+        }
+      }
+      if (hidden.size !== n0) map.setFilter('bldg', ['all', ['!=', ['get', 'underground'], 'true'], ['!', ['in', ['id'], ['literal', [...hidden]]]]]);
+    }, 250);
+  };
+  map.on('sourcedata', (e) => { if (e.sourceId === 'st8' && e.isSourceLoaded) hideInDecor(); });
+  map.on('moveend', hideInDecor);
   const LM = [{ model: 'lm-gare-dakar', ll: [-17.433305, 14.6754935], hdg: 62.4, clip: 70 }];
   const empty = { type: 'FeatureCollection', features: [] };
   map.addSource('ter', { type: 'geojson', data: empty });
