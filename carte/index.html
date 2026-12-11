@@ -149,7 +149,6 @@ function onMessage(m) {
 window.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
 document.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
 
-map.touchZoomRotate.disableRotation();
 map.on('style.load', () => {
   const base = location.href.replace(/carte\/.*$/, 'models/');
   for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, base + id + '.glb');
