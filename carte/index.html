@@ -194,7 +194,7 @@ function onMessage(m) {
   } else if (m.type === 'unfollow') {
     follow = null; map.dragPan.enable();
   } else if (m.type === 'pad') {
-    padBottom = m.bottom; if (!follow) map.easeTo({ padding: { top: 0, bottom: padBottom, left: 0, right: 0 }, duration: 400 });
+    padBottom = m.bottom; if (!follow && !map.isMoving()) map.easeTo({ padding: { top: 0, bottom: padBottom, left: 0, right: 0 }, duration: 400 });
   } else if (m.type === 'flat') {
     flat = !!m.on; map.easeTo({ pitch: flat ? 0 : 62, duration: 700 });
     try { map.setConfigProperty('basemap', 'show3dObjects', !flat); } catch (_) {}
@@ -218,13 +218,14 @@ function onMessage(m) {
     // Trajet choisi : marche en pointillés, trajet en train en trait plein ; la vue englobe tout.
     map.getSource('route').setData(m.fc); const pts = [];
     for (const f of m.fc.features) (f.geometry.type === 'Point' ? [f.geometry.coordinates] : f.geometry.coordinates).forEach((c) => pts.push(c));
-    if (pts.length > 1) { const bb = pts.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [180, 90, -180, -90]);
-      follow = null; map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 140, bottom: Math.min((m.padBottom ?? 300) + 40, map.getContainer().clientHeight - 260), left: 40, right: 70 }, pitch: flat ? 0 : 35, duration: 1200, maxZoom: 15.5 }); }
+    if (pts.length > 1 && m.fit !== false) { const bb = pts.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [180, 90, -180, -90]);
+      // Itinéraire choisi : la caméra recule en douceur pour montrer tout le trajet, vue un peu inclinée, nord en haut.
+      follow = null; map.dragPan.enable(); map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 140, bottom: Math.min((m.padBottom ?? 300) + 40, map.getContainer().clientHeight - 260), left: 40, right: 70 }, pitch: flat ? 0 : 30, bearing: 0, duration: calm ? 0 : 2200, maxZoom: 15.5, easing: ease3, essential: true }); }
   } else if (m.type === 'clearRoute') {
     map.getSource('route').setData({ type: 'FeatureCollection', features: [] });
   } else if (m.type === 'camera') {
     clearTimeout(introT);
-    const o = { center: m.center, zoom: m.zoom ?? 17.4, pitch: m.pitch ?? 68, bearing: m.bearing ?? map.getBearing(), duration: m.duration ?? 1800, essential: true, padding: { bottom: m.padBottom ?? 0 } };
+    const o = { center: m.center, zoom: m.zoom ?? 17.4, pitch: flat ? 0 : m.pitch ?? 68, bearing: m.bearing ?? map.getBearing(), duration: calm ? 0 : m.duration ?? 1800, essential: true, padding: { bottom: m.padBottom ?? 0 }, ...(m.curve ? { curve: m.curve, easing: (t) => 1 - Math.pow(1 - t, 3) } : {}) };
     m.fly ? map.flyTo(o) : map.easeTo(o);
   } else if (m.type === 'me') {
     map.getSource('me').setData({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: m.ll } });
