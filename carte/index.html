@@ -30,6 +30,7 @@ const map = new mapboxgl.Map({
 let line = null, trains = new Map(), ready = false, pending = [];
 // Suivi d'un train : la caméra glisse avec lui (cap lissé sur 60 m de voie), niveaux de zoom ×1 à ×4 comme avant.
 const FZ = [0, 17.4, 18.1, 18.7, 19.4];
+let introT = 0; // plongée d'ouverture en attente : annulée si un trajet, un suivi ou une gare demande la caméra
 let follow = null, fLvl = 2, fBrg = null, fT = 0, flat = false, padBottom = 0, calm = false;
 // Vues de suivi (zoom relatif au niveau ×1–×4, inclinaison, cap) : derrière le train, en cabine, de dessus, en hélicoptère.
 const VIEWS = { arriere: { dz: 0, pitch: 68, brg: 'train' }, cabine: { dz: 1.2, pitch: 78, brg: 'train', ahead: 0.045 }, dessus: { dz: -0.5, pitch: 0, brg: 'train' }, helico: { dz: -0.5, pitch: 62, brg: 'spin' } };
@@ -182,8 +183,9 @@ function onMessage(m) {
     const tgt = { center: m.center, zoom: 18.1, pitch: flat ? 0 : 68, bearing: m.bearing ?? -28 };
     map.jumpTo({ center: [-17.4400, 14.6900], zoom: 11.6, pitch: 0, bearing: 0 });
     if (calm) { map.jumpTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 } }); return; }
-    setTimeout(() => map.flyTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 }, duration: 3200, curve: 1.2, essential: true, easing: (t) => 1 - Math.pow(1 - t, 3) }), 350);
+    introT = setTimeout(() => map.flyTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 }, duration: 3200, curve: 1.2, essential: true, easing: (t) => 1 - Math.pow(1 - t, 3) }), 350);
   } else if (m.type === 'follow') {
+    clearTimeout(introT);
     // Nouveau train : petite animation d'entrée. Changement de vue ou de zoom : la caméra glisse vers les nouveaux réglages.
     if (follow !== m.key) { fStart = performance.now(); fE1 = fE3 = 0; fBrg = null; }
     if ((m.view ?? fView) !== fView || (m.lvl ?? fLvl) !== fLvl) { fFree = false; fZoom = null; }
@@ -212,6 +214,7 @@ function onMessage(m) {
   } else if (m.type === 'north') {
     map.easeTo({ bearing: 0, duration: 600 });
   } else if (m.type === 'route') {
+    clearTimeout(introT);
     // Trajet choisi : marche en pointillés, trajet en train en trait plein ; la vue englobe tout.
     map.getSource('route').setData(m.fc); const pts = [];
     for (const f of m.fc.features) (f.geometry.type === 'Point' ? [f.geometry.coordinates] : f.geometry.coordinates).forEach((c) => pts.push(c));
@@ -220,6 +223,7 @@ function onMessage(m) {
   } else if (m.type === 'clearRoute') {
     map.getSource('route').setData({ type: 'FeatureCollection', features: [] });
   } else if (m.type === 'camera') {
+    clearTimeout(introT);
     const o = { center: m.center, zoom: m.zoom ?? 17.4, pitch: m.pitch ?? 68, bearing: m.bearing ?? map.getBearing(), duration: m.duration ?? 1800, essential: true, padding: { bottom: m.padBottom ?? 0 } };
     m.fly ? map.flyTo(o) : map.easeTo(o);
   } else if (m.type === 'me') {
