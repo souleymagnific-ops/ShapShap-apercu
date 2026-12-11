@@ -219,7 +219,7 @@ function onMessage(m) {
     map.getSource('route').setData(m.fc); const pts = [];
     for (const f of m.fc.features) (f.geometry.type === 'Point' ? [f.geometry.coordinates] : f.geometry.coordinates).forEach((c) => pts.push(c));
     if (pts.length > 1) { const bb = pts.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [180, 90, -180, -90]);
-      follow = null; map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 140, bottom: (m.padBottom ?? 300) + 40, left: 40, right: 70 }, pitch: flat ? 0 : 35, duration: 1200, maxZoom: 15.5 }); }
+      follow = null; map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 140, bottom: Math.min((m.padBottom ?? 300) + 40, map.getContainer().clientHeight - 260), left: 40, right: 70 }, pitch: flat ? 0 : 35, duration: 1200, maxZoom: 15.5 }); }
   } else if (m.type === 'clearRoute') {
     map.getSource('route').setData({ type: 'FeatureCollection', features: [] });
   } else if (m.type === 'camera') {
