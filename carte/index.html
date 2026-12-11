@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ShapShap · carte</title>
+<link href="https://api.mapbox.com/mapbox-gl-js/v3.36.1/mapbox-gl.css" rel="stylesheet">
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.36.1/mapbox-gl.js"></script>
+<style>
+html,body,#map{margin:0;height:100%;background:#EEF1EC;overflow:hidden}
+.mapboxgl-ctrl-logo,.mapboxgl-ctrl-attrib{transform:scale(.8);transform-origin:left bottom}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>
+// Carte v2 de ShapShap, repartie de zéro : fond Mapbox Standard 3D, ligne TER, gares, rames Régiolis.
+// Pilotée par l'appli (messages « init », « trains », « camera », « me », « ambiance ») ; elle renvoie « station » et « train » au toucher.
+mapboxgl.accessToken = 'pk.eyJ1Ijoic291bGV5bWFnbmlmaWMiLCJhIjoiY214OXp6c3dpMG0wczJ5c2YyZGx5ZHBoZiJ9.ORyedyydtshBpgYN4v7QcQ';
+const BRAND = '#2140D8', CAR_M = 18, ROT_OFF = -90;
+const send = (o) => window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(o));
+const dakarHour = () => new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
+const preset = (h) => (h < 6 || h >= 20 ? 'night' : h < 7.5 ? 'dawn' : h >= 18.5 ? 'dusk' : 'day');
+const map = new mapboxgl.Map({
+  container: 'map', style: 'mapbox://styles/mapbox/standard', center: [-17.4333, 14.6755], zoom: 12.4, pitch: 40, bearing: -28,
+  config: { basemap: { lightPreset: preset(dakarHour()), showPointOfInterestLabels: false, showTransitLabels: false, show3dObjects: true } },
+  attributionControl: true, pitchWithRotate: true, maxPitch: 80,
+});
+let line = null, trains = new Map(), ready = false, pending = [];
+
+// Ligne mesurée : points [lng,lat] et distances cumulées en km, pour placer les voitures au mètre près.
+function measure(shape) {
+  const P = shape.map(([lat, lng]) => [lng, lat]), C = [0];
+  for (let i = 1; i < P.length; i++) {
+    const r = Math.PI / 180, x = (P[i][0] - P[i - 1][0]) * r * Math.cos(((P[i][1] + P[i - 1][1]) / 2) * r), y = (P[i][1] - P[i - 1][1]) * r;
+    C.push(C[i - 1] + Math.hypot(x, y) * 6371);
+  }
+  return { P, C, L: C[C.length - 1] };
+}
+function at(km) {
+  const { P, C, L } = line; km = Math.max(0, Math.min(L, km));
+  let i = 1; while (i < C.length - 1 && C[i] < km) i++;
+  const a = P[i - 1], b = P[i], k = (km - C[i - 1]) / ((C[i] - C[i - 1]) || 1);
+  const brg = (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180) / Math.PI;
+  return { ll: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], brg };
+}
+// Une rame = 4 voitures : tête, 2 intermédiaires, tête retournée en queue.
+function carsOf(t) {
+  const s = t.dir === 'out' ? 1 : -1, f = [];
+  for (let i = 0; i < 4; i++) {
+    const p = at(t.km - s * ((i + 0.5) * CAR_M) / 1000), brg = p.brg + (s < 0 ? 180 : 0);
+    f.push({ type: 'Feature', properties: { key: t.key, model: i === 0 || i === 3 ? 'ter-head' : 'ter-mid', rot: brg + ROT_OFF + (i === 3 ? 180 : 0) }, geometry: { type: 'Point', coordinates: p.ll } });
+  }
+  return f;
+}
+function drawTrains() {
+  if (!line || !map.getSource('trains')) return;
+  const f = []; for (const t of trains.values()) f.push(...carsOf(t));
+  map.getSource('trains').setData({ type: 'FeatureCollection', features: f });
+}
+// Lissage : chaque rame glisse vers sa position cible au lieu de sauter toutes les 2 s.
+function tick() {
+  for (const t of trains.values()) { const d = t.target - t.km; t.km = Math.abs(d) > 1.5 ? t.target : t.km + d * 0.06; }
+  drawTrains(); requestAnimationFrame(tick);
+}
+
+function onMessage(m) {
+  if (!ready) { pending.push(m); return; }
+  if (m.type === 'init') {
+    line = measure(m.shape);
+    map.getSource('ter').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line.P } });
+    map.getSource('gares').setData({ type: 'FeatureCollection', features: m.stations.map((s) => ({ type: 'Feature', properties: { name: s.name }, geometry: { type: 'Point', coordinates: [s.lng, s.lat] } })) });
+  } else if (m.type === 'trains') {
+    const seen = new Set();
+    for (const v of m.list) { seen.add(v.key); const t = trains.get(v.key); if (t) { t.target = v.km; t.dir = v.dir; } else trains.set(v.key, { key: v.key, km: v.km, target: v.km, dir: v.dir }); }
+    for (const k of [...trains.keys()]) if (!seen.has(k)) trains.delete(k);
+  } else if (m.type === 'camera') {
+    const o = { center: m.center, zoom: m.zoom ?? 17.4, pitch: m.pitch ?? 68, bearing: m.bearing ?? map.getBearing(), duration: m.duration ?? 1800, essential: true, padding: { bottom: m.padBottom ?? 0 } };
+    m.fly ? map.flyTo(o) : map.easeTo(o);
+  } else if (m.type === 'me') {
+    map.getSource('me').setData({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: m.ll } });
+  } else if (m.type === 'ambiance') {
+    const p = m.preset === 'auto' ? preset(dakarHour()) : m.preset;
+    map.setConfigProperty('basemap', 'lightPreset', p);
+    map.setLayoutProperty('trains-n', 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
+  }
+}
+window.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
+document.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
+
+map.on('style.load', () => {
+  const base = location.href.replace(/carte\/.*$/, 'models/');
+  for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n']) map.addModel(id, base + id + '.glb');
+  const empty = { type: 'FeatureCollection', features: [] };
+  map.addSource('ter', { type: 'geojson', data: empty });
+  map.addSource('gares', { type: 'geojson', data: empty });
+  map.addSource('trains', { type: 'geojson', data: empty });
+  map.addSource('me', { type: 'geojson', data: empty });
+  map.addLayer({ id: 'ter-casing', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 12], 'line-emissive-strength': 1 } });
+  map.addLayer({ id: 'ter-line', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': BRAND, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7], 'line-emissive-strength': 1 } });
+  map.addLayer({ id: 'gares', type: 'circle', source: 'gares', slot: 'top', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 9], 'circle-color': '#FFFFFF', 'circle-stroke-color': BRAND, 'circle-stroke-width': 3, 'circle-emissive-strength': 1, 'circle-pitch-alignment': 'map' } });
+  map.addLayer({ id: 'gares-nom', type: 'symbol', source: 'gares', slot: 'top', minzoom: 11, layout: { 'text-field': ['get', 'name'], 'text-size': 13, 'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'] }, paint: { 'text-color': '#0B1F3A', 'text-halo-color': '#FFFFFF', 'text-halo-width': 1.6, 'text-emissive-strength': 1 } });
+  map.addLayer({ id: 'trains', type: 'model', source: 'trains', slot: 'top', minzoom: 13, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
+  map.addLayer({ id: 'trains-n', type: 'model', source: 'trains', slot: 'top', minzoom: 13, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
+  map.addLayer({ id: 'trains-loin', type: 'circle', source: 'trains', slot: 'top', maxzoom: 13, filter: ['==', ['get', 'model'], 'ter-head'], paint: { 'circle-radius': 6, 'circle-color': BRAND, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2, 'circle-emissive-strength': 1 } });
+  map.addLayer({ id: 'me', type: 'circle', source: 'me', slot: 'top', paint: { 'circle-radius': 8, 'circle-color': '#2F6BFF', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
+  map.on('click', 'gares', (e) => send({ type: 'station', name: e.features[0].properties.name }));
+  map.on('click', (e) => {
+    const f = map.queryRenderedFeatures([[e.point.x - 20, e.point.y - 20], [e.point.x + 20, e.point.y + 20]], { layers: ['trains', 'trains-loin'] });
+    if (f.length) send({ type: 'train', key: f[0].properties.key });
+  });
+  ready = true; pending.splice(0).forEach(onMessage);
+  requestAnimationFrame(tick);
+  send({ type: 'ready' });
+});
+</script>
+</body>
+</html>
