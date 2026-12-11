@@ -82,7 +82,7 @@ function onMessage(m) {
   } else if (m.type === 'ambiance') {
     const p = m.preset === 'auto' ? preset(dakarHour()) : m.preset;
     map.setConfigProperty('basemap', 'lightPreset', p);
-    map.setLayoutProperty('trains-n', 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
+    for (const id of ['trains-n', 'lm-n']) map.setLayoutProperty(id, 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
   }
 }
 window.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
@@ -90,12 +90,19 @@ document.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)
 
 map.on('style.load', () => {
   const base = location.href.replace(/carte\/.*$/, 'models/');
-  for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n']) map.addModel(id, base + id + '.glb');
+  for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n']) map.addModel(id, base + id + '.glb');
+  // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
+  const LM = [{ model: 'lm-gare-dakar', ll: [-17.433305, 14.6754935], hdg: 62.4, clip: 70 }];
   const empty = { type: 'FeatureCollection', features: [] };
   map.addSource('ter', { type: 'geojson', data: empty });
   map.addSource('gares', { type: 'geojson', data: empty });
   map.addSource('trains', { type: 'geojson', data: empty });
   map.addSource('me', { type: 'geojson', data: empty });
+  map.addSource('lm', { type: 'geojson', data: { type: 'FeatureCollection', features: LM.map((m) => ({ type: 'Feature', properties: { model: m.model, rot: m.hdg + ROT_OFF }, geometry: { type: 'Point', coordinates: m.ll } })) } });
+  map.addSource('lm-clip', { type: 'geojson', data: { type: 'FeatureCollection', features: LM.map((m) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * 2 * Math.PI; return [m.ll[0] + (m.clip * Math.cos(a)) / (111320 * Math.cos(m.ll[1] * Math.PI / 180)), m.ll[1] + (m.clip * Math.sin(a)) / 110574]; })] } })) } });
+  map.addLayer({ id: 'lm-clip', type: 'clip', source: 'lm-clip', slot: 'middle', layout: { 'clip-layer-types': ['model', 'symbol'], 'clip-layer-scope': ['basemap'] } });
+  map.addLayer({ id: 'lm', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
+  map.addLayer({ id: 'lm-n', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
   map.addLayer({ id: 'ter-casing', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 12], 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'ter-line', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': BRAND, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7], 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'gares', type: 'circle', source: 'gares', slot: 'top', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 9], 'circle-color': '#FFFFFF', 'circle-stroke-color': BRAND, 'circle-stroke-width': 3, 'circle-emissive-strength': 1, 'circle-pitch-alignment': 'map' } });
