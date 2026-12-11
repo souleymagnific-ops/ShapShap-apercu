@@ -243,7 +243,7 @@ document.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)
 
 map.on('style.load', () => {
   const base = location.href.replace(/carte\/.*$/, 'models/');
-  map.addModel('ter-tail', base + 'ter-head.glb'); map.addModel('ter-tail-n', base + 'ter-tail-n.glb');
+  map.addModel('ter-tail', base + 'ter-head.glb?queue'); map.addModel('ter-tail-n', base + 'ter-tail-n.glb');
   for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, base + id + '.glb');
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   const LM = [{ model: 'lm-gare-dakar', ll: [-17.433305, 14.6754935], hdg: 62.4, clip: 70 }];
