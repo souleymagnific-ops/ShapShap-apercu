@@ -103,18 +103,30 @@ function planKm(p, wall) {
   if (ka == null) return kb; if (kb == null) return ka;
   return ka + (kb - ka) * (x - a);
 }
+// Vue de loin, comme Tracé : chaque rame est une petite barre de voitures sur la voie, assez longue pour être lue
+// (au moins ~38 px à l'écran, sa vraie longueur de près), avec un liseré blanc.
+function segOf(t, mpp) {
+  const s = t.dir === 'out' ? 1 : -1, side = s < 0 ? 1 : 0, km = rameMid(t);
+  const Lm = Math.max(4 * CAR_M, 48 * mpp), gap = Math.max(1.5, 2.6 * mpp), car = (Lm - 3 * gap) / 4;
+  const path = (a, b) => { const n = Math.max(2, Math.ceil(Math.abs(b - a) / 8) + 1), c = []; for (let i = 0; i < n; i++) c.push(at(km + (s * (a + ((b - a) * i) / (n - 1))) / 1000, side).ll); return c; };
+  const f = [{ type: 'Feature', properties: { key: t.key, k: 'cadre' }, geometry: { type: 'LineString', coordinates: path(-Lm / 2 - 1.2 * mpp, Lm / 2 + 1.2 * mpp) } }];
+  for (let i = 0; i < 4; i++) { const a = Lm / 2 - i * (car + gap); f.push({ type: 'Feature', properties: { key: t.key, k: i === 0 ? 'tete' : 'voiture' }, geometry: { type: 'LineString', coordinates: path(a - car, a) } }); }
+  return f;
+}
 function drawTrains() {
   if (!line || !map.getSource('trains')) return;
-  const f = [];
+  const f = [], seg = [], z = map.getZoom(), mpp = (78271.517 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / 2 ** z;
   for (const t of trains.values()) if (!t.hidden) {
     f.push(...carsOf(t));
     // Un point au milieu de la rame pour la vue de loin (fondu avec la maquette 3D quand on zoome).
-    f.push({ type: 'Feature', properties: { key: t.key, model: 'point' }, geometry: { type: 'Point', coordinates: at(rameMid(t), t.dir === 'out' ? 0 : 1).ll } });
+    f.push({ type: 'Feature', properties: { key: t.key, model: 'point', next: t.next || '' }, geometry: { type: 'Point', coordinates: at(rameMid(t), t.dir === 'out' ? 0 : 1).ll } });
+    if (z < 16.9) seg.push(...segOf(t, mpp));
     // De nuit : la flaque de lumière des phares sur la voie, juste devant la rame.
     const sd = t.dir === 'out' ? 1 : -1;
     f.push({ type: 'Feature', properties: { key: t.key, model: 'beam' }, geometry: { type: 'Point', coordinates: at(rameMid(t) + sd * (2 * CAR_M + 10) / 1000, sd < 0 ? 1 : 0).ll } });
   }
   map.getSource('trains').setData({ type: 'FeatureCollection', features: f });
+  if (map.getSource('trains-seg')) map.getSource('trains-seg').setData({ type: 'FeatureCollection', features: seg });
 }
 // Lissage : chaque rame glisse vers sa position cible au lieu de sauter toutes les 2 s.
 function tick() {
@@ -189,8 +201,8 @@ function onMessage(m) {
     const seen = new Set(), wall = Date.now();
     for (const v of m.list) {
       seen.add(v.key); const t = trains.get(v.key), k = planKm(v, wall);
-      if (t && k != null && !t.hidden) { t.corr = Math.abs(t.km - k) < 1 ? t.km - k : 0; t.plan = v; t.dir = v.dir; }
-      else trains.set(v.key, { key: v.key, dir: v.dir, plan: v, km: k ?? 0, corr: 0, hidden: k == null });
+      if (t && k != null && !t.hidden) { t.corr = Math.abs(t.km - k) < 1 ? t.km - k : 0; t.plan = v; t.dir = v.dir; t.next = v.next || ''; }
+      else trains.set(v.key, { key: v.key, dir: v.dir, plan: v, km: k ?? 0, corr: 0, hidden: k == null, next: v.next || '' });
     }
     for (const [k, t] of [...trains]) if (!seen.has(k) && !k.startsWith('garee-') && (t.plan || m.replaceAll)) trains.delete(k);
   } else if (m.type === 'parked') {
@@ -223,7 +235,7 @@ function onMessage(m) {
     calm = !!m.calm;
     try { map.setPixelRatio(m.eco ? 1.5 : Math.min(window.devicePixelRatio || 1, 2.5)); } catch (_) {}
     for (const id of ['trains', 'lm', 'quais']) if (map.getLayer(id)) map.setPaintProperty(id, 'model-cast-shadows', !m.eco);
-    for (const id of ['trains', 'trains-n', 'trains-beam', 'trains-loin']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', m.showTrains ? (id === 'trains-n' || id === 'trains-beam' ? (night() ? 'visible' : 'none') : 'visible') : 'none');
+    for (const id of ['trains', 'trains-n', 'trains-beam', 'trains-loin', 'trains-voit', 'trains-info']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', m.showTrains ? (id === 'trains-n' || id === 'trains-beam' ? (night() ? 'visible' : 'none') : 'visible') : 'none');
     map.setPaintProperty('ter-line', 'line-opacity', m.contrast ? 1 : ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.45]);
     map.setPaintProperty('ter-line', 'line-width', m.contrast ? ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7] : ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 4]);
     try { map.setConfigProperty('basemap', 'showPointOfInterestLabels', !!m.showPoi); map.setConfigProperty('basemap', 'show3dTrees', !m.eco); } catch (_) {}
@@ -351,6 +363,7 @@ function setup() {
   map.addSource('ter', { type: 'geojson', data: empty });
   map.addSource('gares', { type: 'geojson', data: empty });
   map.addSource('trains', { type: 'geojson', data: empty });
+  map.addSource('trains-seg', { type: 'geojson', data: empty });
   map.addSource('me', { type: 'geojson', data: empty });
   map.addSource('route', { type: 'geojson', data: empty });
   map.addSource('quais', { type: 'geojson', data: empty });
@@ -375,7 +388,10 @@ function setup() {
   map.addLayer({ id: 'trains-beam', type: 'circle', source: 'trains', slot: 'top', minzoom: 15, filter: ['==', ['get', 'model'], 'beam'], layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'circle-color': '#FFF2D6', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.55], 'circle-blur': 0.85, 'circle-pitch-alignment': 'map', 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 15, 4, 17, 15, 19, 60], 'circle-emissive-strength': 1 } });
   map.addLayer({ id: 'trains-n', type: 'model', source: 'trains', slot: 'top', minzoom: 14, filter: ['match', ['get', 'model'], ['point', 'beam'], false, true], layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
   // Transition douce : le point reste jusqu'à ce que la rame soit lisible sur un téléphone (zoom ~16,5), puis s'efface pendant qu'elle apparaît.
-  map.addLayer({ id: 'trains-loin', type: 'circle', source: 'trains', slot: 'top', maxzoom: 16.9, filter: ['==', ['get', 'model'], 'point'], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 5, 13, 6.5, 15.5, 9], 'circle-color': BRAND, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2.5, 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 1, 16.8, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 1, 16.8, 0], 'circle-emissive-strength': 1 } });
+  map.addLayer({ id: 'trains-loin', type: 'line', source: 'trains-seg', slot: 'top', maxzoom: 16.9, filter: ['==', ['get', 'k'], 'cadre'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 11, 14, 13, 16, 15], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 1, 16.8, 0], 'line-emissive-strength': 1 } });
+  map.addLayer({ id: 'trains-voit', type: 'line', source: 'trains-seg', slot: 'top', maxzoom: 16.9, filter: ['!=', ['get', 'k'], 'cadre'], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'k'], 'tete', '#14298F', BRAND], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7.5, 14, 9, 16, 10.5], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 1, 16.8, 0], 'line-emissive-strength': 1 } });
+  // Au-dessus de chaque rame : la prochaine gare et l'heure d'arrivée prévue, pour reconnaître le train attendu.
+  map.addLayer({ id: 'trains-info', type: 'symbol', source: 'trains', slot: 'top', minzoom: 12.8, maxzoom: 16.9, filter: ['all', ['==', ['get', 'model'], 'point'], ['!=', ['get', 'next'], '']], layout: { 'text-field': ['get', 'next'], 'text-size': 12.5, 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-anchor': 'bottom', 'text-offset': [0, -1.2], 'text-allow-overlap': false, 'text-padding': 4, 'symbol-z-elevate': true }, paint: { 'text-color': '#14298F', 'text-halo-color': '#FFFFFF', 'text-halo-width': 2, 'text-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 1, 16.8, 0], 'text-emissive-strength': 1 } });
   map.addLayer({ id: 'me', type: 'circle', source: 'me', slot: 'top', paint: { 'circle-radius': 8, 'circle-color': '#2F6BFF', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
   // Un glissé du doigt arrête le suivi ; un pincement garde le suivi mais fixe le nouveau zoom.
   // Suivi : un pincement garde le train et fixe le nouveau zoom ; une rotation à deux doigts libère le cap.
