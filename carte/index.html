@@ -217,7 +217,7 @@ function onMessage(m) {
   } else if (m.type === 'flat') {
     flat = !!m.on; map.easeTo({ pitch: flat ? 0 : 62, duration: 700 });
     try { map.setConfigProperty('basemap', 'show3dObjects', !flat); } catch (_) {}
-    for (const id of ['bldg', 'decor', 'decor-d', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || (id === 'decor-n' && !night()) ? 'none' : 'visible');
+    for (const id of ['bldg', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || (id === 'decor-n' && !night()) || (id === 'decor-g' && night()) ? 'none' : 'visible');
   } else if (m.type === 'display') {
     // Réglages d'affichage : économie, contraste, animations réduites, trains et lieux visibles.
     calm = !!m.calm;
@@ -253,6 +253,7 @@ function onMessage(m) {
     const p = m.preset === 'auto' ? preset(dakarHour()) : m.preset;
     map.setConfigProperty('basemap', 'lightPreset', p);
     for (const id of ['trains-n', 'lm-n', 'trains-beam', 'ter-glow', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
+    if (map.getLayer('decor-g')) map.setLayoutProperty('decor-g', 'visibility', p === 'night' || p === 'dusk' ? 'none' : 'visible');
   }
 }
 // Les modèles embarqués arrivent avant tout le reste (« asset » un par un, puis « assetsDone »).
@@ -273,7 +274,7 @@ function setup() {
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   // Décor généré (essai) : bâtiments autour de la gare de Dakar, avec fenêtres ; de nuit, une partie s'allume.
   const DECOR = [{ model: 'decor-gare-dakar', ll: [-17.433305, 14.6754935], r: 525 }];
-  for (const d of DECOR) { const f = 'decor/' + d.model.replace('decor-', ''); for (const k of ['', '-d', '-n']) map.addModel(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=4'); }
+  for (const d of DECOR) { const f = 'decor/' + d.model.replace('decor-', ''); for (const k of ['', '-w', '-d', '-g', '-n']) map.addModel(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=5'); }
   map.addSource('decor', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: DECOR.map((d) => ({ type: 'Feature', properties: { model: d.model }, geometry: { type: 'Point', coordinates: d.ll } })) } });
   map.addSource('decor-clip', { type: 'geojson', data: { type: 'FeatureCollection', features: DECOR.map((d) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 49 }, (_, i) => { const a = (i / 48) * 2 * Math.PI; return [d.ll[0] + (d.r * Math.cos(a)) / (111320 * Math.cos((d.ll[1] * Math.PI) / 180)), d.ll[1] + (d.r * Math.sin(a)) / 110574]; })] } })) } });
   // Les bâtiments Mapbox sont redessinés ici (mêmes données, affichées par Mapbox), sauf dans les zones de décor :
@@ -282,11 +283,16 @@ function setup() {
   map.addLayer({ id: 'bldg', type: 'fill-extrusion', source: 'st8', 'source-layer': 'building', slot: 'middle', minzoom: 14,
     filter: ['!=', ['get', 'underground'], 'true'],
     paint: { 'fill-extrusion-color': '#E8E9EB', 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-base': ['get', 'min_height'], 'fill-extrusion-ambient-occlusion-intensity': 0.3 } });
-  // Pas d'ombres portées ni de fondu sur le décor : trop coûteux pour un modèle de cette taille (saccades au zoom).
-  map.addLayer({ id: 'decor', type: 'model', source: 'decor', slot: 'middle', minzoom: 14, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
-  // Détails des façades (fenêtres, encadrements, corniches) seulement de près : de loin ils scintillent contre les murs.
-  map.addLayer({ id: 'decor-d', type: 'model', source: 'decor', slot: 'middle', minzoom: 15.8, layout: { 'model-id': ['concat', ['get', 'model'], '-d'] }, paint: { 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
-  map.addLayer({ id: 'decor-n', type: 'model', source: 'decor', slot: 'middle', minzoom: 15, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
+  // Décor sans ombres portées ni fondu (trop coûteux). Aucune surface n'en recouvre une autre :
+  // toits toujours ; de loin des murs unis, de près les façades détaillées (jamais les deux) ;
+  // les fenêtres qui s'allument : vitre sombre le jour, lumière chaude la nuit (jamais les deux).
+  const NEAR = 15.8, M3 = { 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false };
+  const decorLayer = (id, suffix, o) => map.addLayer({ id, type: 'model', source: 'decor', slot: 'middle', ...o, layout: { 'model-id': ['concat', ['get', 'model'], suffix], ...(o.layout || {}) }, paint: { ...M3, ...(o.paint || {}) } });
+  decorLayer('decor', '', { minzoom: 14 });
+  decorLayer('decor-w', '-w', { minzoom: 14, maxzoom: NEAR });
+  decorLayer('decor-d', '-d', { minzoom: NEAR });
+  decorLayer('decor-g', '-g', { minzoom: NEAR, layout: { visibility: night() ? 'none' : 'visible' } });
+  decorLayer('decor-n', '-n', { minzoom: NEAR, layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'model-emissive-strength': 1 } });
   // Les bâtiments Mapbox dont le centre tombe dans une zone de décor sont masqués (repérés au fil du chargement des tuiles).
   const hidden = new Set();
   let hideT = 0;
