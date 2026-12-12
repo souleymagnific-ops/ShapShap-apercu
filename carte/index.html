@@ -16,9 +16,21 @@ html,body,#map{margin:0;height:100%;background:#EEF1EC;overflow:hidden}
 <script>
 // Carte v2 de ShapShap, repartie de zéro : fond Mapbox Standard 3D, ligne TER, gares, rames Régiolis.
 // Pilotée par l'appli (messages « init », « trains », « camera », « me », « ambiance ») ; elle renvoie « station » et « train » au toucher.
+/*@DECODEUR@*/ // (appli : le décodeur 3D de Mapbox est inclus ici par scripts/carte/embarquer.py)
 mapboxgl.accessToken = 'pk.eyJ1Ijoic291bGV5bWFnbmlmaWMiLCJhIjoiY214OXp6c3dpMG0wczJ5c2YyZGx5ZHBoZiJ9.ORyedyydtshBpgYN4v7QcQ';
 const BRAND = '#2140D8', CAR_M = 18, ROT_OFF = -90, TRACK_GAP = 4.5; // voie retour à 4,5 m à gauche de la voie aller (tracés OSM des deux voies)
 const send = (o) => window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(o));
+// Modèles 3D : dans l'appli, ils sont embarqués et transmis par l'appli (message « assets ») ; en aperçu web, lus sur le site.
+const INAPP = !!window.ReactNativeWebView, ASSETS = {};
+let assetsIn = !INAPP, onAssets = null;
+const modelUrl = (file) => ASSETS[file] || location.href.replace(/carte\/.*$/, 'models/') + file;
+// Filet de sécurité : sans modèles reçus au bout de 10 s, la carte démarre quand même (modèles lus en ligne).
+if (INAPP) setTimeout(() => { if (!assetsIn) { assetsIn = true; if (onAssets) { const f = onAssets; onAssets = null; f(); } } }, 10000);
+function takeAsset(file, b64) {
+  const bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  ASSETS[file] = URL.createObjectURL(new Blob([u8], { type: 'model/gltf-binary' }));
+}
 const dakarHour = () => new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
 const night = () => ['night', 'dusk'].includes(map.getConfigProperty ? map.getConfigProperty('basemap', 'lightPreset') : '');
 const preset = (h) => (h < 6 || h >= 20 ? 'night' : h < 7.5 ? 'dawn' : h >= 18.5 ? 'dusk' : 'day');
@@ -243,17 +255,25 @@ function onMessage(m) {
     for (const id of ['trains-n', 'lm-n', 'trains-beam', 'ter-glow', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
   }
 }
-window.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
-document.addEventListener('message', (e) => { try { onMessage(JSON.parse(e.data)); } catch (_) {} });
+// Les modèles embarqués arrivent avant tout le reste (« asset » un par un, puis « assetsDone »).
+function receive(e) {
+  let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+  if (m.type === 'asset') { try { takeAsset(m.file, m.b64); } catch (_) {} return; }
+  if (m.type === 'assetsDone') { assetsIn = true; if (onAssets) { const f = onAssets; onAssets = null; f(); } return; }
+  try { onMessage(m); } catch (_) {}
+}
+window.addEventListener('message', receive);
+document.addEventListener('message', receive);
 
-map.on('style.load', () => {
-  const base = location.href.replace(/carte\/.*$/, 'models/');
-  map.addModel('ter-tail', base + 'ter-head.glb?queue'); map.addModel('ter-tail-n', base + 'ter-tail-n.glb');
-  for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, base + id + '.glb');
+map.on('style.load', () => { if (assetsIn) setup(); else onAssets = setup; });
+// Mise en place de la carte (une fois le style chargé et, dans l'appli, les modèles 3D reçus).
+function setup() {
+  map.addModel('ter-tail', ASSETS['ter-tail.glb'] || modelUrl('ter-head.glb') + '?queue'); map.addModel('ter-tail-n', modelUrl('ter-tail-n.glb'));
+  for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, modelUrl(id + '.glb'));
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   // Décor généré (essai) : bâtiments autour de la gare de Dakar, avec fenêtres ; de nuit, une partie s'allume.
   const DECOR = [{ model: 'decor-gare-dakar', ll: [-17.433305, 14.6754935], r: 525 }];
-  for (const d of DECOR) { map.addModel(d.model, base + 'decor/' + d.model.replace('decor-', '') + '.glb?v=3'); map.addModel(d.model + '-n', base + 'decor/' + d.model.replace('decor-', '') + '-n.glb?v=3'); }
+  for (const d of DECOR) { const f = 'decor/' + d.model.replace('decor-', ''); map.addModel(d.model, ASSETS[f + '.glb'] || modelUrl(f + '.glb') + '?v=3'); map.addModel(d.model + '-n', ASSETS[f + '-n.glb'] || modelUrl(f + '-n.glb') + '?v=3'); }
   map.addSource('decor', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: DECOR.map((d) => ({ type: 'Feature', properties: { model: d.model }, geometry: { type: 'Point', coordinates: d.ll } })) } });
   map.addSource('decor-clip', { type: 'geojson', data: { type: 'FeatureCollection', features: DECOR.map((d) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 49 }, (_, i) => { const a = (i / 48) * 2 * Math.PI; return [d.ll[0] + (d.r * Math.cos(a)) / (111320 * Math.cos((d.ll[1] * Math.PI) / 180)), d.ll[1] + (d.r * Math.sin(a)) / 110574]; })] } })) } });
   // Les bâtiments Mapbox sont redessinés ici (mêmes données, affichées par Mapbox), sauf dans les zones de décor :
@@ -352,7 +372,7 @@ map.on('style.load', () => {
   ready = true; pending.splice(0).forEach(onMessage);
   requestAnimationFrame(tick);
   send({ type: 'ready' });
-});
+}
 </script>
 </body>
 </html>
