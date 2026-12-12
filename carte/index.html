@@ -273,9 +273,32 @@ function setup() {
   for (const id of ['ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, modelUrl(id + '.glb'));
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   // Décor généré (essai) : bâtiments autour de la gare de Dakar, avec fenêtres ; de nuit, une partie s'allume.
-  const DECOR = [{ model: 'decor-gare-dakar', ll: [-17.433305, 14.6754935], r: 525 }];
-  for (const d of DECOR) { const f = 'decor/' + d.model.replace('decor-', ''); for (const k of ['', '-w', '-d', '-g', '-n']) map.addModel(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=5'); }
-  map.addSource('decor', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: DECOR.map((d) => ({ type: 'Feature', properties: { model: d.model }, geometry: { type: 'Point', coordinates: d.ll } })) } });
+  // Zones de décor. Dakar est dans l'appli ; les autres gares se téléchargent quand on s'en approche (puis restent en cache).
+  const DECOR = [
+    { model: 'decor-gare-dakar', ll: [-17.433305, 14.6754935], r: 525 },
+    { model: 'decor-gare-colobane', ll: [-17.441652, 14.700348], r: 525 },
+    { model: 'decor-gare-hann', ll: [-17.432072, 14.722091], r: 525 },
+    { model: 'decor-gare-dalifort', ll: [-17.418998, 14.734248], r: 525 },
+  ];
+  const LOADED = [];   // zones dont les modèles sont chargés (les seules où l'on masque les bâtiments Mapbox)
+  const decorData = () => ({ type: 'FeatureCollection', features: LOADED.map((d) => ({ type: 'Feature', properties: { model: d.model }, geometry: { type: 'Point', coordinates: d.ll } })) });
+  const loadZone = (d) => {
+    if (LOADED.includes(d)) return;
+    const f = 'decor/' + d.model.replace('decor-', '');
+    for (const k of ['', '-w', '-d', '-g', '-n']) map.addModel(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=6');
+    LOADED.push(d);
+    if (map.getSource('decor')) { map.getSource('decor').setData(decorData()); hideInDecor(); }
+  };
+  const nearZones = () => {
+    if (map.getZoom() < 12.5) return;
+    const c = map.getCenter();
+    for (const d of DECOR) {
+      const dx = (c.lng - d.ll[0]) * 111320 * Math.cos((d.ll[1] * Math.PI) / 180), dy = (c.lat - d.ll[1]) * 110574;
+      if (dx * dx + dy * dy < 3000 ** 2) loadZone(d);
+    }
+  };
+  loadZone(DECOR[0]);
+  map.addSource('decor', { type: 'geojson', maxzoom: 10, data: decorData() });
   map.addSource('decor-clip', { type: 'geojson', data: { type: 'FeatureCollection', features: DECOR.map((d) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 49 }, (_, i) => { const a = (i / 48) * 2 * Math.PI; return [d.ll[0] + (d.r * Math.cos(a)) / (111320 * Math.cos((d.ll[1] * Math.PI) / 180)), d.ll[1] + (d.r * Math.sin(a)) / 110574]; })] } })) } });
   // Les bâtiments Mapbox sont redessinés ici (mêmes données, affichées par Mapbox), sauf dans les zones de décor :
   // c'est ce qui permet de leur laisser la place (on ne peut pas découper les bâtiments du fond de carte).
@@ -306,7 +329,7 @@ function setup() {
         const ring = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates[0][0] : null;
         if (!ring) continue;
         let x = 0, y = 0; for (const c of ring) { x += c[0]; y += c[1]; } x /= ring.length; y /= ring.length;
-        for (const d of DECOR) {
+        for (const d of LOADED) {
           const dx = (x - d.ll[0]) * 111320 * Math.cos((d.ll[1] * Math.PI) / 180), dy = (y - d.ll[1]) * 110574;
           if (dx * dx + dy * dy < (d.r - 15) ** 2) { hidden.add(f.id); break; }
         }
@@ -315,11 +338,13 @@ function setup() {
     }, 250);
   };
   map.on('idle', () => { if (map.getZoom() >= 14) hideInDecor(); });
+  map.on('moveend', nearZones);
+  nearZones();
   // Seulement quand de nouvelles tuiles arrivent près d'une zone de décor (pas à chaque mouvement).
   map.on('sourcedata', (e) => {
     if (e.sourceId !== 'st8' || !e.tile || map.getZoom() < 14) return;
     const c = map.getCenter();
-    if (DECOR.some((d) => Math.abs(c.lng - d.ll[0]) < 0.03 && Math.abs(c.lat - d.ll[1]) < 0.03)) hideInDecor();
+    if (LOADED.some((d) => Math.abs(c.lng - d.ll[0]) < 0.03 && Math.abs(c.lat - d.ll[1]) < 0.03)) hideInDecor();
   });
   const LM = [{ model: 'lm-gare-dakar', ll: [-17.433305, 14.6754935], hdg: 62.4, clip: 70 }];
   const empty = { type: 'FeatureCollection', features: [] };
