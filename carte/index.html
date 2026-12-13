@@ -19,11 +19,11 @@ html,body,#map{margin:0;height:100%;background:#EEF1EC;overflow:hidden}
 /*@DECODEUR@*/ // (appli : le décodeur 3D de Mapbox est inclus ici par scripts/carte/embarquer.py)
 mapboxgl.accessToken = 'pk.eyJ1Ijoic291bGV5bWFnbmlmaWMiLCJhIjoiY214OXp6c3dpMG0wczJ5c2YyZGx5ZHBoZiJ9.ORyedyydtshBpgYN4v7QcQ';
 const BRAND = '#2140D8', BRT_COL = '#0E9F5B', CAR_M = 18, ROT_OFF = -90, TRACK_GAP = 4.5;
-// Véhicules par ligne : TER = rame de 4 voitures de 18 m ; BRT = bus articulé (caisse avant 11,6 m, arrière 6,9 m).
+// Véhicules par ligne : TER = rame de 4 voitures de 18 m ; BRT = bus articulé (caisse avant 10,86 m, arrière 7,67 m).
 // Côté de circulation : TER sur sa voie (retour à 4,5 m à gauche) ; BRT dans son couloir, à droite de l'axe (1,8 m).
 const SPEC = {
   TER: { parts: [[CAR_M, 'ter-head'], [CAR_M, 'ter-mid'], [CAR_M, 'ter-mid'], [CAR_M, 'ter-tail', 180]], side: (s) => (s < 0 ? 1 : 0) },
-  BRT: { parts: [[11.6, 'bus-avant'], [6.9, 'bus-arriere']], side: (s) => (s > 0 ? -1 : 1) },
+  BRT: { parts: [[10.86, 'bus-avant'], [7.67, 'bus-arriere']], side: (s) => (s > 0 ? -1 : 1) },
 };
 const LN = {}; // lignes mesurées par identifiant (TER, BRT)
 const lidOf = (t) => t.lid || 'TER', LOf = (t) => LN[lidOf(t)] || line, specOf = (t) => SPEC[lidOf(t)];
@@ -88,17 +88,29 @@ function disc(c, m) {
   return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 33 }, (_, i) => { const a = (i / 32) * 2 * Math.PI; return [c[0] + (m * Math.cos(a)) / (111320 * Math.cos((c[1] * Math.PI) / 180)), c[1] + (m * Math.sin(a)) / 110574]; })] } };
 }
 // Une rame = 4 voitures : tête, 2 intermédiaires, tête retournée en queue.
+// Position et cap (sens de marche) d'un point du véhicule, dkm en avant de son milieu.
+// BRT : sur la vraie voie de son sens (OpenStreetMap), calée station par station sur le km de la ligne.
+function laneKm(lid, dir, km) {
+  const A = LN[lid + '_' + dir]?.anchors; if (!A) return null;
+  if (km <= A[0][0]) return A[0][1] + (km - A[0][0]) * (A[1][1] - A[0][1]) / ((A[1][0] - A[0][0]) || 1);
+  for (let i = 1; i < A.length; i++) if (km <= A[i][0]) return A[i - 1][1] + (km - A[i - 1][0]) * (A[i][1] - A[i - 1][1]) / ((A[i][0] - A[i - 1][0]) || 1);
+  const n = A.length - 1; return A[n][1] + (km - A[n][0]) * (A[n][1] - A[n - 1][1]) / ((A[n][0] - A[n - 1][0]) || 1);
+}
+function posAt(t, dkm, km = rameMid(t)) {
+  const s = t.dir === 'out' ? 1 : -1, lid = lidOf(t), lane = LN[lid + '_' + t.dir];
+  if (lane) { const p = at(laneKm(lid, t.dir, km) + dkm, 0, lane); return { ll: p.ll, brg: p.brg }; }
+  const p = at(km + s * dkm, sideOf(t), LOf(t)); return { ll: p.ll, brg: p.brg + (s < 0 ? 180 : 0) };
+}
 const rameMid = (t) => { const Lo = LOf(t), h = lenOf(t) / 2000; return Math.max(h, Math.min(Lo.L - h, t.km)); };
 const sideOf = (t) => specOf(t).side(t.dir === 'out' ? 1 : -1);
 function carsOf(t) {
-  const s = t.dir === 'out' ? 1 : -1, f = [], Lo = LOf(t), sp = specOf(t), len = lenOf(t) / 1000, sd = sideOf(t);
+  const f = [], sp = specOf(t), len = lenOf(t) / 1000;
   // La position du véhicule désigne son milieu : arrêté en gare, il est centré sur le quai.
   // Aux terminus, il reste entier sur la voie (garé entre les butoirs et le bout du quai).
-  const km = rameMid(t);
   let off = 0;
   for (const [m, model, turn] of sp.parts) {
-    const p = at(km + s * (len / 2 - (off + m / 2) / 1000), sd, Lo), brg = p.brg + (s < 0 ? 180 : 0);
-    f.push({ type: 'Feature', properties: { key: t.key, model, rot: brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
+    const p = posAt(t, len / 2 - (off + m / 2) / 1000);
+    f.push({ type: 'Feature', properties: { key: t.key, model, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
     off += m;
   }
   return f;
@@ -119,9 +131,9 @@ function planKm(p, wall) {
 // (au moins ~38 px à l'écran, sa vraie longueur de près), avec un liseré blanc.
 function segOf(t, mpp) {
   // Bus : 2 caisses, barre plus courte que la rame du TER.
-  const s = t.dir === 'out' ? 1 : -1, side = sideOf(t), km = rameMid(t), Lo = LOf(t), lid = lidOf(t), n = specOf(t).parts.length;
+  const lid = lidOf(t), n = specOf(t).parts.length;
   const Lm = Math.max(lenOf(t), (lid === 'BRT' ? 30 : 48) * mpp), gap = Math.max(1.5, 2.6 * mpp), car = (Lm - (n - 1) * gap) / n;
-  const path = (a, b) => { const k = Math.max(2, Math.ceil(Math.abs(b - a) / 8) + 1), c = []; for (let i = 0; i < k; i++) c.push(at(km + (s * (a + ((b - a) * i) / (k - 1))) / 1000, side, Lo).ll); return c; };
+  const path = (a, b) => { const k = Math.max(2, Math.ceil(Math.abs(b - a) / 8) + 1), c = []; for (let i = 0; i < k; i++) c.push(posAt(t, (a + ((b - a) * i) / (k - 1)) / 1000).ll); return c; };
   const f = [{ type: 'Feature', properties: { key: t.key, k: 'cadre', lid }, geometry: { type: 'LineString', coordinates: path(-Lm / 2 - 1.2 * mpp, Lm / 2 + 1.2 * mpp) } }];
   for (let i = 0; i < n; i++) { const a = Lm / 2 - i * (car + gap); f.push({ type: 'Feature', properties: { key: t.key, k: i === 0 ? 'tete' : 'voiture', lid }, geometry: { type: 'LineString', coordinates: path(a - car, a) } }); }
   return f;
@@ -130,9 +142,10 @@ function drawTrains() {
   if (!line || !map.getSource('trains')) return;
   const f = [], seg = [], z = map.getZoom(), mpp = (78271.517 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / 2 ** z;
   for (const t of trains.values()) if (!t.hidden) {
-    f.push(...carsOf(t));
+    // Bus en 3D seulement de près (zoom 15) : modèles détaillés, on n'en affiche que quelques-uns à la fois.
+    if (lidOf(t) !== 'BRT' || z >= 14.8) f.push(...carsOf(t));
     // Un point au milieu de la rame pour la vue de loin (fondu avec la maquette 3D quand on zoome).
-    f.push({ type: 'Feature', properties: { key: t.key, model: 'point', next: t.next || '', lid: lidOf(t) }, geometry: { type: 'Point', coordinates: at(rameMid(t), sideOf(t), LOf(t)).ll } });
+    f.push({ type: 'Feature', properties: { key: t.key, model: 'point', next: t.next || '', lid: lidOf(t) }, geometry: { type: 'Point', coordinates: posAt(t, 0).ll } });
     if (z < 16.9) seg.push(...segOf(t, mpp));
     // De nuit : la flaque de lumière des phares sur la voie, juste devant la rame.
     const sd = t.dir === 'out' ? 1 : -1;
@@ -165,10 +178,10 @@ function tick() {
   if (t && line && !t.hidden && !map.isZooming() && !map.isRotating()) {
     const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_;
     const fr = (f) => (calm ? 1 : 1 - Math.pow(1 - f, dt * 60)); // même douceur quel que soit le nombre d'images par seconde
-    const V = VIEWS[fView] || VIEWS.arriere, s = t.dir === 'out' ? 1 : -1, sd = sideOf(t), Lo = LOf(t);
-    const mid = rameMid(t), a = at(mid - s * 0.03, sd, Lo), b = at(mid + s * 0.03, sd, Lo);
+    const V = VIEWS[fView] || VIEWS.arriere;
+    const a = posAt(t, -0.03), b = posAt(t, 0.03);
     const brg = (Math.atan2((b.ll[0] - a.ll[0]) * Math.cos((a.ll[1] * Math.PI) / 180), b.ll[1] - a.ll[1]) * 180) / Math.PI;
-    const cur = map.getCenter(), center = at(mid + s * (V.ahead || 0), sd, Lo).ll;
+    const cur = map.getCenter(), center = posAt(t, V.ahead || 0).ll;
     const zt = fZoom ?? (FZ[fLvl] || FZ[2]) + V.dz, pt = flat ? 0 : V.pitch;
     fBrg = fBrg == null ? map.getBearing() : fBrg;
     let eo, ei;
@@ -192,7 +205,15 @@ function onMessage(m) {
     line = measure(m.shape); line.gap = TRACK_GAP; LN.TER = line;
     if (m.brt) {
       LN.BRT = measure(m.brt.shape); LN.BRT.gap = 1.8;
-      map.getSource('brt').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: LN.BRT.P } });
+      // Voies réelles de chaque sens, avec pour chaque station : km de la ligne → km sur la voie.
+      for (const d of ['out', 'back']) {
+        const ln = m.brt.lanes?.[d]; if (!ln) continue;
+        const Lo = measure(ln.shape); Lo.gap = 0;
+        Lo.anchors = m.brt.stations.map((st, i) => [st.km, ln.stations[i].km]);
+        LN['BRT_' + d] = Lo;
+      }
+      if (m.brt.platforms) map.getSource('quais-brt').setData({ type: 'FeatureCollection', features: m.brt.platforms.map((r) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [r.map(([la, lo]) => [lo, la])] } })) });
+      map.getSource('brt').setData({ type: 'Feature', properties: {}, geometry: m.brt.lanes ? { type: 'MultiLineString', coordinates: ['out', 'back'].map((d) => m.brt.lanes[d].shape.map(([la, lo]) => [lo, la])) } : { type: 'LineString', coordinates: LN.BRT.P } });
       map.getSource('arrets').setData({ type: 'FeatureCollection', features: m.brt.stations.map((s) => ({ type: 'Feature', properties: { name: s.name }, geometry: { type: 'Point', coordinates: [s.lng, s.lat] } })) });
     }
     // Quais et abris de chaque gare, dans l'axe de la voie ; terminus : grand hall centré sur la rame garée.
@@ -348,6 +369,24 @@ function setup() {
   decorLayer('decor-n', '-n', { minzoom: NEAR, layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'model-emissive-strength': 1 } });
   // Les bâtiments Mapbox dont le centre tombe dans une zone de décor sont masqués (repérés au fil du chargement des tuiles).
   const hidden = new Set();
+  // Distance d'un point à la ligne (mètres) : le couloir du BRT (bus à ±1,8 m de l'axe) et les voies du TER.
+  const CLEAR = { TER: 7, BRT_out: 9, BRT_back: 9 };   // couloir du BRT au milieu du boulevard : les abris de station y sont tracés comme des bâtiments
+  const nearLine = (lng, lat) => {
+    for (const id in LN) {
+      if (id === 'BRT') continue;   // axe simplifié : on se fie aux vraies voies (BRT_out, BRT_back)
+      const Lo = LN[id], P = Lo.P, m = CLEAR[id] || 6;
+      if (!Lo.box) { let a = 180, b = 90, c = -180, d = -90; for (const p of P) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); d = Math.max(d, p[1]); } Lo.box = [a - 0.001, b - 0.001, c + 0.001, d + 0.001]; }
+      const B = Lo.box; if (lng < B[0] || lng > B[2] || lat < B[1] || lat > B[3]) continue;
+      const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110574;
+      for (let i = 1; i < P.length; i++) {
+        const ax = (P[i - 1][0] - lng) * kx, ay = (P[i - 1][1] - lat) * ky, bx = (P[i][0] - lng) * kx, by = (P[i][1] - lat) * ky;
+        const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
+        const ex = ax + dx * t, ey = ay + dy * t;
+        if (ex * ex + ey * ey < m * m) return true;
+      }
+    }
+    return false;
+  };
   let hideT = 0;
   const hideInDecor = () => {
     clearTimeout(hideT);
@@ -358,6 +397,9 @@ function setup() {
         if (f.id == null || hidden.has(f.id)) continue;
         const ring = f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates[0][0] : null;
         if (!ring) continue;
+        // Bâtiments posés sur la voie ou le couloir du BRT (abris de station, auvents tracés comme des bâtiments) :
+        // masqués, sinon les bus et les trains les traversent.
+        if (ring.some((c, i) => nearLine(c[0], c[1]) || (i && nearLine((c[0] + ring[i - 1][0]) / 2, (c[1] + ring[i - 1][1]) / 2)))) { hidden.add(f.id); continue; }
         let x = 0, y = 0; for (const c of ring) { x += c[0]; y += c[1]; } x /= ring.length; y /= ring.length;
         for (const d of LOADED) {
           const dx = (x - d.ll[0]) * 111320 * Math.cos((d.ll[1] * Math.PI) / 180), dy = (y - d.ll[1]) * 110574;
@@ -382,6 +424,7 @@ function setup() {
   map.addSource('gares', { type: 'geojson', data: empty });
   map.addSource('brt', { type: 'geojson', data: empty });
   map.addSource('arrets', { type: 'geojson', data: empty });
+  map.addSource('quais-brt', { type: 'geojson', data: empty });
   map.addSource('trains', { type: 'geojson', data: empty });
   map.addSource('trains-seg', { type: 'geojson', data: empty });
   map.addSource('me', { type: 'geojson', data: empty });
@@ -402,6 +445,9 @@ function setup() {
   // Ligne du BRT (couloir réservé) en vert, et ses stations.
   map.addLayer({ id: 'brt-casing', type: 'line', source: 'brt', slot: 'middle', layout: { 'line-join': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3.5, 16, 7], 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'brt-line', type: 'line', source: 'brt', slot: 'middle', layout: { 'line-join': 'round' }, paint: { 'line-color': BRT_COL, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.4], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 4], 'line-emissive-strength': 1 } });
+  // Stations du BRT d'après les quais d'OpenStreetMap : quai surélevé et auvent (les vraies sont couvertes de panneaux solaires).
+  map.addLayer({ id: 'brt-quai', type: 'fill-extrusion', source: 'quais-brt', slot: 'middle', minzoom: 15, paint: { 'fill-extrusion-color': '#C9CCD1', 'fill-extrusion-height': 0.35, 'fill-extrusion-opacity': 1 } });
+  map.addLayer({ id: 'brt-auvent', type: 'fill-extrusion', source: 'quais-brt', slot: 'middle', minzoom: 15, paint: { 'fill-extrusion-color': '#2E4A6B', 'fill-extrusion-base': 3.1, 'fill-extrusion-height': 3.3, 'fill-extrusion-opacity': 0.92 } });
   map.addLayer({ id: 'route-walk', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0B1F3A', 'line-width': 4, 'line-dasharray': [0, 2], 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'route-ride', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#FF8A3D', 'line-width': 9, 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', slot: 'top', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 9, 'circle-color': ['match', ['get', 'k'], 'b', '#FF8A3D', '#0B1F3A'], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
