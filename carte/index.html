@@ -71,7 +71,10 @@ function measure(shape) {
 }
 function at(km, side = 0, Lo = line) {
   const { P, C, L } = Lo; km = Math.max(0, Math.min(L, km));
-  let i = 1; while (i < C.length - 1 && C[i] < km) i++;
+  // Recherche par dichotomie (les voies du BRT ont plus de 4 000 points).
+  let lo = 1, hi = C.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (C[mid] < km) lo = mid + 1; else hi = mid; }
+  const i = lo;
   const a = P[i - 1], b = P[i], k = (km - C[i - 1]) / ((C[i] - C[i - 1]) || 1);
   const brg = (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180) / Math.PI;
   const ll = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
@@ -368,17 +371,29 @@ function setup() {
   decorLayer('decor-g', '-g', { minzoom: NEAR, layout: { visibility: night() ? 'none' : 'visible' } });
   decorLayer('decor-n', '-n', { minzoom: NEAR, layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'model-emissive-strength': 1 } });
   // Les bâtiments Mapbox dont le centre tombe dans une zone de décor sont masqués (repérés au fil du chargement des tuiles).
-  const hidden = new Set();
+  const hidden = new Set(), lineChecked = new Set();
   // Distance d'un point à la ligne (mètres) : le couloir du BRT (bus à ±1,8 m de l'axe) et les voies du TER.
   const CLEAR = { TER: 7, BRT_out: 9, BRT_back: 9 };   // couloir du BRT au milieu du boulevard : les abris de station y sont tracés comme des bâtiments
+  // Index par cases de ~100 m : on ne teste que les segments de voie voisins (sinon des millions de calculs).
+  const CELL = 0.001, cellOf = (x, y) => Math.floor(x / CELL) + ':' + Math.floor(y / CELL);
+  const gridOf = (Lo) => {
+    if (Lo.grid) return Lo.grid;
+    const g = new Map(), P = Lo.P;
+    for (let i = 1; i < P.length; i++) {
+      const x0 = Math.min(P[i - 1][0], P[i][0]), x1 = Math.max(P[i - 1][0], P[i][0]), y0 = Math.min(P[i - 1][1], P[i][1]), y1 = Math.max(P[i - 1][1], P[i][1]);
+      for (let x = Math.floor(x0 / CELL) - 1; x <= Math.floor(x1 / CELL) + 1; x++) for (let y = Math.floor(y0 / CELL) - 1; y <= Math.floor(y1 / CELL) + 1; y++) {
+        const k = x + ':' + y; if (!g.has(k)) g.set(k, []); g.get(k).push(i);
+      }
+    }
+    return (Lo.grid = g);
+  };
   const nearLine = (lng, lat) => {
     for (const id in LN) {
       if (id === 'BRT') continue;   // axe simplifié : on se fie aux vraies voies (BRT_out, BRT_back)
-      const Lo = LN[id], P = Lo.P, m = CLEAR[id] || 6;
-      if (!Lo.box) { let a = 180, b = 90, c = -180, d = -90; for (const p of P) { a = Math.min(a, p[0]); b = Math.min(b, p[1]); c = Math.max(c, p[0]); d = Math.max(d, p[1]); } Lo.box = [a - 0.001, b - 0.001, c + 0.001, d + 0.001]; }
-      const B = Lo.box; if (lng < B[0] || lng > B[2] || lat < B[1] || lat > B[3]) continue;
+      const Lo = LN[id], P = Lo.P, m = CLEAR[id] || 6, segs = gridOf(Lo).get(cellOf(lng, lat));
+      if (!segs) continue;
       const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110574;
-      for (let i = 1; i < P.length; i++) {
+      for (const i of segs) {
         const ax = (P[i - 1][0] - lng) * kx, ay = (P[i - 1][1] - lat) * ky, bx = (P[i][0] - lng) * kx, by = (P[i][1] - lat) * ky;
         const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)) : 0;
         const ex = ax + dx * t, ey = ay + dy * t;
@@ -399,7 +414,10 @@ function setup() {
         if (!ring) continue;
         // Bâtiments posés sur la voie ou le couloir du BRT (abris de station, auvents tracés comme des bâtiments) :
         // masqués, sinon les bus et les trains les traversent.
-        if (ring.some((c, i) => nearLine(c[0], c[1]) || (i && nearLine((c[0] + ring[i - 1][0]) / 2, (c[1] + ring[i - 1][1]) / 2)))) { hidden.add(f.id); continue; }
+        if (!lineChecked.has(f.id)) {   // une seule fois par bâtiment
+          lineChecked.add(f.id);
+          if (ring.some((c, i) => nearLine(c[0], c[1]) || (i && nearLine((c[0] + ring[i - 1][0]) / 2, (c[1] + ring[i - 1][1]) / 2)))) { hidden.add(f.id); continue; }
+        }
         let x = 0, y = 0; for (const c of ring) { x += c[0]; y += c[1]; } x /= ring.length; y /= ring.length;
         for (const d of LOADED) {
           const dx = (x - d.ll[0]) * 111320 * Math.cos((d.ll[1] * Math.PI) / 180), dy = (y - d.ll[1]) * 110574;
