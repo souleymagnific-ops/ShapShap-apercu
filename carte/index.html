@@ -23,7 +23,7 @@ const BRAND = '#2140D8', BRT_COL = '#0E9F5B', CAR_M = 18, ROT_OFF = -90, TRACK_G
 // Côté de circulation : TER sur sa voie (retour à 4,5 m à gauche) ; BRT dans son couloir, à droite de l'axe (1,8 m).
 const SPEC = {
   TER: { parts: [[CAR_M, 'ter-head'], [CAR_M, 'ter-mid'], [CAR_M, 'ter-mid'], [CAR_M, 'ter-tail', 180]], side: (s) => (s < 0 ? 1 : 0) },
-  // BRT : bus fait maison (scripts/brt/bus.py) ; pour le Solaris : [[10.86, 'bus-avant'], [7.67, 'bus-arriere']]
+  // BRT : bus fait maison (scripts/brt/bus.py), choisi plutôt que le Solaris (scripts/brt/solaris.py), plus moderne et bien plus léger.
   BRT: { parts: [[11.6, 'bus-avant'], [6.9, 'bus-arriere']], side: (s) => (s > 0 ? -1 : 1) },
 };
 const LN = {}; // lignes mesurées par identifiant (TER, BRT)
@@ -146,8 +146,7 @@ function drawTrains() {
   if (!line || !map.getSource('trains')) return;
   const f = [], seg = [], z = map.getZoom(), mpp = (78271.517 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / 2 ** z;
   for (const t of trains.values()) if (!t.hidden) {
-    // Bus en 3D seulement de près (zoom 15) : modèles détaillés, on n'en affiche que quelques-uns à la fois.
-    if (lidOf(t) !== 'BRT' || z >= 14.8) f.push(...carsOf(t));
+    f.push(...carsOf(t));
     // Un point au milieu de la rame pour la vue de loin (fondu avec la maquette 3D quand on zoome).
     f.push({ type: 'Feature', properties: { key: t.key, model: 'point', next: t.next || '', lid: lidOf(t) }, geometry: { type: 'Point', coordinates: posAt(t, 0).ll } });
     if (z < 16.9) seg.push(...segOf(t, mpp));
