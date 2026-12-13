@@ -23,7 +23,8 @@ const BRAND = '#2140D8', BRT_COL = '#0E9F5B', CAR_M = 18, ROT_OFF = -90, TRACK_G
 // Côté de circulation : TER sur sa voie (retour à 4,5 m à gauche) ; BRT dans son couloir, à droite de l'axe (1,8 m).
 const SPEC = {
   TER: { parts: [[CAR_M, 'ter-head'], [CAR_M, 'ter-mid'], [CAR_M, 'ter-mid'], [CAR_M, 'ter-tail', 180]], side: (s) => (s < 0 ? 1 : 0) },
-  BRT: { parts: [[11.6, 'bus-avant'], [6.9, 'bus-arriere']],   // bus fait maison (scripts/brt/bus.py) ; Solaris : [[10.86…], [7.67…]] side: (s) => (s > 0 ? -1 : 1) },
+  // BRT : bus fait maison (scripts/brt/bus.py) ; pour le Solaris : [[10.86, 'bus-avant'], [7.67, 'bus-arriere']]
+  BRT: { parts: [[11.6, 'bus-avant'], [6.9, 'bus-arriere']], side: (s) => (s > 0 ? -1 : 1) },
 };
 const LN = {}; // lignes mesurées par identifiant (TER, BRT)
 const lidOf = (t) => t.lid || 'TER', LOf = (t) => LN[lidOf(t)] || line, specOf = (t) => SPEC[lidOf(t)];
