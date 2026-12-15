@@ -464,15 +464,19 @@ const applyFog = () => {
   } catch (_) {}
 };
 const applyReal = () => {
-  const real = disp.real, trees = real && !disp.eco;
+  // Vue satellite = un mode à part, comme Google : la photo seule, avec par-dessus les noms, les lignes, les gares
+  // et les véhicules ; nos bâtiments, nos arbres, le sol et le dessin des routes disparaissent.
+  const sat = disp.sat, real = disp.real && !sat, trees = real && !disp.eco, nt = night();
   try {
     if (!applyReal.def) applyReal.def = { land: map.getConfigProperty('basemap', 'colorLand'), green: map.getConfigProperty('basemap', 'colorGreenspace') };
-    map.setConfigProperty('basemap', 'show3dTrees', !disp.eco && !real);
+    map.setConfigProperty('basemap', 'show3dTrees', !disp.eco && !disp.real && !sat);
+    map.setConfigProperty('basemap', 'show3dObjects', !flat && !sat);
     map.setConfigProperty('basemap', 'colorLand', real ? '#EFE7D8' : applyReal.def.land);
     map.setConfigProperty('basemap', 'colorGreenspace', real ? '#C5D49F' : applyReal.def.green);
   } catch (_) {}
   if (map.getLayer('bldg')) map.setPaintProperty('bldg', 'fill-extrusion-color', real ? ['to-color', ['at', ['%', ['to-number', ['id'], 0], REAL_WALLS.length], ['literal', REAL_WALLS]]] : '#E8E9EB');
   if (map.getLayer('arbres')) map.setLayoutProperty('arbres', 'visibility', trees && !flat ? 'visible' : 'none');
+  for (const id of ['bldg', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || sat || (id === 'decor-n' && !nt) || (id === 'decor-g' && nt) ? 'none' : 'visible');
   if (map.getLayer('satellite')) map.setLayoutProperty('satellite', 'visibility', disp.sat ? 'visible' : 'none');
   applyFog();
 };
@@ -710,8 +714,6 @@ function onMessage(m) {
     padBottom = m.bottom; liftCredits(m.bottom); if (!follow && !map.isMoving()) map.easeTo({ padding: { top: 0, bottom: padBottom, left: 0, right: 0 }, duration: 400 });
   } else if (m.type === 'flat') {
     flat = !!m.on; map.easeTo({ pitch: flat ? 0 : 62, duration: 700 });
-    try { map.setConfigProperty('basemap', 'show3dObjects', !flat); } catch (_) {}
-    for (const id of ['bldg', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || (id === 'decor-n' && !night()) || (id === 'decor-g' && night()) ? 'none' : 'visible');
     applyReal();
   } else if (m.type === 'display') {
     // Réglages d'affichage : économie, contraste, animations réduites, trains et lieux visibles.
@@ -749,8 +751,8 @@ function onMessage(m) {
   } else if (m.type === 'ambiance') {
     const p = m.preset === 'auto' ? preset(dakarHour()) : m.preset;
     map.setConfigProperty('basemap', 'lightPreset', p);
-    for (const id of ['trains-n', 'lm-n', 'trains-beam', 'ter-glow', 'decor-n', 'brt-stations-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
-    if (map.getLayer('decor-g')) map.setLayoutProperty('decor-g', 'visibility', p === 'night' || p === 'dusk' ? 'none' : 'visible');
+    for (const id of ['trains-n', 'lm-n', 'trains-beam', 'ter-glow', 'brt-stations-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
+    applyReal();
   }
 }
 // Les modèles embarqués arrivent avant tout le reste (« asset » un par un, puis « assetsDone »).
@@ -825,7 +827,8 @@ function setup() {
   // (tuiles servies par le style « satellite » de Mapbox : l'accès direct au jeu de tuiles est refusé pour ce compte)
   map.addSource('satellite', { type: 'raster', tiles: ['https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/512/{z}/{x}/{y}@2x?access_token=' + mapboxgl.accessToken], tileSize: 512, maxzoom: 19,
     attribution: '© Mapbox' });
-  map.addLayer({ id: 'satellite', type: 'raster', source: 'satellite', slot: 'bottom', layout: { visibility: 'none' }, paint: { 'raster-opacity': 1 } });
+  // Au-dessus des routes du fond de carte (qu'elle cache), sous nos lignes, gares, véhicules et les noms.
+  map.addLayer({ id: 'satellite', type: 'raster', source: 'satellite', slot: 'middle', layout: { visibility: 'none' }, paint: { 'raster-opacity': 1, 'raster-fade-duration': 150 } }, 'bldg');
   applyReal();
   // Les bâtiments Mapbox dont le centre tombe dans une zone de décor sont masqués (repérés au fil du chargement des tuiles).
   const hidden = new Set(), lineChecked = new Set();
