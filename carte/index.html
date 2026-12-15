@@ -454,7 +454,7 @@ function takeAsset(file, b64) {
 }
 const dakarHour = () => new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
 // Mode réaliste : sol de Dakar un peu sablé, parcs plus secs, bâtiments Mapbox (hors décor) aux teintes variées,
-// arbres d'OpenStreetMap à la place des arbres génériques, léger voile de chaleur ; vue satellite en option.
+// arbres d'OpenStreetMap à la place des arbres génériques, léger voile de chaleur.
 const REAL_WALLS = ['#F3EFE6', '#E9DCC4', '#F1DACB', '#DDE4E8', '#ECE4C8', '#F2E3B6', '#D9E3D4', '#EFD5C6', '#E4DDEA', '#FAFAF7', '#E2D2BC', '#D5DEE6'];
 const applyFog = () => {
   try {
@@ -464,20 +464,17 @@ const applyFog = () => {
   } catch (_) {}
 };
 const applyReal = () => {
-  // Vue satellite = un mode à part, comme Google : la photo seule, avec par-dessus les noms, les lignes, les gares
-  // et les véhicules ; nos bâtiments, nos arbres, le sol et le dessin des routes disparaissent.
-  const sat = disp.sat, real = disp.real && !sat, trees = real && !disp.eco, nt = night();
+  const real = disp.real, trees = real && !disp.eco, nt = night();
   try {
     if (!applyReal.def) applyReal.def = { land: map.getConfigProperty('basemap', 'colorLand'), green: map.getConfigProperty('basemap', 'colorGreenspace') };
-    map.setConfigProperty('basemap', 'show3dTrees', !disp.eco && !disp.real && !sat);
-    map.setConfigProperty('basemap', 'show3dObjects', !flat && !sat);
+    map.setConfigProperty('basemap', 'show3dTrees', !disp.eco && !real);
+    map.setConfigProperty('basemap', 'show3dObjects', !flat);
     map.setConfigProperty('basemap', 'colorLand', real ? '#EFE7D8' : applyReal.def.land);
     map.setConfigProperty('basemap', 'colorGreenspace', real ? '#C5D49F' : applyReal.def.green);
   } catch (_) {}
   if (map.getLayer('bldg')) map.setPaintProperty('bldg', 'fill-extrusion-color', real ? ['to-color', ['at', ['%', ['to-number', ['id'], 0], REAL_WALLS.length], ['literal', REAL_WALLS]]] : '#E8E9EB');
   if (map.getLayer('arbres')) map.setLayoutProperty('arbres', 'visibility', trees && !flat ? 'visible' : 'none');
-  for (const id of ['bldg', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || sat || (id === 'decor-n' && !nt) || (id === 'decor-g' && nt) ? 'none' : 'visible');
-  if (map.getLayer('satellite')) map.setLayoutProperty('satellite', 'visibility', disp.sat ? 'visible' : 'none');
+  for (const id of ['bldg', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || (id === 'decor-n' && !nt) || (id === 'decor-g' && nt) ? 'none' : 'visible');
   applyFog();
 };
 const night = () => ['night', 'dusk'].includes(map.getConfigProperty ? map.getConfigProperty('basemap', 'lightPreset') : '');
@@ -492,8 +489,8 @@ let line = null, trains = new Map(), ready = false, pending = [];
 const FZ = [0, 17.4, 18.1, 18.7, 19.4];
 let introT = 0; // plongée d'ouverture en attente : annulée si un trajet, un suivi ou une gare demande la caméra
 let follow = null, fLvl = 2, fBrg = null, fT = 0, flat = false, padBottom = 0, calm = false;
-// Mode réaliste (sol, couleurs des bâtiments, arbres locaux, voile de chaleur) et vue satellite, pilotés par les réglages.
-let disp = { eco: false, real: true, sat: false }, dust = false;
+// Mode réaliste (sol, couleurs des bâtiments, arbres locaux, voile de chaleur), piloté par les réglages.
+let disp = { eco: false, real: true }, dust = false;
 // Bâtiments de toute la région : options du générateur (voies et gares à laisser libres), remplies à l'« init ».
 const GENO = { ready: false, lines: [], holes: [] };
 let nearTiles = () => {};
@@ -723,7 +720,7 @@ function onMessage(m) {
     for (const id of ['trains', 'trains-n', 'trains-beam', 'trains-loin', 'trains-voit', 'trains-info']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', m.showTrains ? (id === 'trains-n' || id === 'trains-beam' ? (night() ? 'visible' : 'none') : 'visible') : 'none');
     map.setPaintProperty('ter-line', 'line-opacity', m.contrast ? 1 : ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.45]);
     map.setPaintProperty('ter-line', 'line-width', m.contrast ? ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7] : ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 4]);
-    disp = { eco: !!m.eco, real: m.real !== false, sat: !!m.sat };
+    disp = { eco: !!m.eco, real: m.real !== false };
     try { map.setConfigProperty('basemap', 'showPointOfInterestLabels', !!m.showPoi); } catch (_) {}
     applyReal();
   } else if (m.type === 'weather') {
@@ -823,12 +820,6 @@ function setup() {
       'model-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.2, 1] } });
   fetch(modelUrl('arbres.json') + '?v=1').then((r) => r.json()).then((list) => map.getSource('arbres').setData({ type: 'FeatureCollection',
     features: list.map(([lon, lat, k, sc, rot]) => ({ type: 'Feature', properties: { k, s: [sc * 0.8, sc * 0.8, sc * 0.8], r: [0, 0, rot] }, geometry: { type: 'Point', coordinates: [lon, lat] } })) })).catch(() => {});
-  // Vue satellite (Mapbox), sous les routes et les noms.
-  // (tuiles servies par le style « satellite » de Mapbox : l'accès direct au jeu de tuiles est refusé pour ce compte)
-  map.addSource('satellite', { type: 'raster', tiles: ['https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/512/{z}/{x}/{y}@2x?access_token=' + mapboxgl.accessToken], tileSize: 512, maxzoom: 19,
-    attribution: '© Mapbox' });
-  // Au-dessus des routes du fond de carte (qu'elle cache), sous nos lignes, gares, véhicules et les noms.
-  map.addLayer({ id: 'satellite', type: 'raster', source: 'satellite', slot: 'middle', layout: { visibility: 'none' }, paint: { 'raster-opacity': 1, 'raster-fade-duration': 150 } }, 'bldg');
   applyReal();
   // Les bâtiments Mapbox dont le centre tombe dans une zone de décor sont masqués (repérés au fil du chargement des tuiles).
   const hidden = new Set(), lineChecked = new Set();
