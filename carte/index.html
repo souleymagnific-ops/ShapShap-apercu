@@ -406,7 +406,9 @@ function setup() {
   fetch(modelUrl('arbres.json') + '?v=1').then((r) => r.json()).then((list) => map.getSource('arbres').setData({ type: 'FeatureCollection',
     features: list.map(([lon, lat, k, sc, rot]) => ({ type: 'Feature', properties: { k, s: [sc * 0.8, sc * 0.8, sc * 0.8], r: [0, 0, rot] }, geometry: { type: 'Point', coordinates: [lon, lat] } })) })).catch(() => {});
   // Vue satellite (Mapbox), sous les routes et les noms.
-  map.addSource('satellite', { type: 'raster', url: 'mapbox://mapbox.satellite', tileSize: 256 });
+  // (tuiles servies par le style « satellite » de Mapbox : l'accès direct au jeu de tuiles est refusé pour ce compte)
+  map.addSource('satellite', { type: 'raster', tiles: ['https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/512/{z}/{x}/{y}@2x?access_token=' + mapboxgl.accessToken], tileSize: 512, maxzoom: 19,
+    attribution: '© Mapbox' });
   map.addLayer({ id: 'satellite', type: 'raster', source: 'satellite', slot: 'bottom', layout: { visibility: 'none' }, paint: { 'raster-opacity': 1 } });
   applyReal();
   // Les bâtiments Mapbox dont le centre tombe dans une zone de décor sont masqués (repérés au fil du chargement des tuiles).
