@@ -464,7 +464,7 @@ function setup() {
   // Stations du BRT en 3D (scripts/brt/stations.py, d'après les quais d'OpenStreetMap) : quai, piliers, auvent solaire,
   // parois vitrées, bancs ; éclairées la nuit.
   const STATIONS_BRT = [{"model": "brt-st-0", "ll": [-17.398573, 14.7742149]}, {"model": "brt-st-1", "ll": [-17.4230489, 14.7619709]}, {"model": "brt-st-2", "ll": [-17.4501308, 14.7407457]}, {"model": "brt-st-3", "ll": [-17.4606663, 14.7125456]}, {"model": "brt-st-4", "ll": [-17.4495626, 14.692785]}, {"model": "brt-st-5", "ll": [-17.4413085, 14.6758695]}];
-  for (const st of STATIONS_BRT) for (const k of ['', '-n']) map.addModel(st.model + k, ASSETS[st.model + k + '.glb'] || modelUrl(st.model + k + '.glb') + '?v=1');
+  for (const st of STATIONS_BRT) for (const k of ['', '-n']) map.addModel(st.model + k, ASSETS[st.model + k + '.glb'] || modelUrl(st.model + k + '.glb') + '?v=2');
   map.addSource('stations-brt', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: STATIONS_BRT.map((st) => ({ type: 'Feature', properties: { model: st.model }, geometry: { type: 'Point', coordinates: st.ll } })) } });
   map.addLayer({ id: 'brt-stations', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 14.5, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'brt-stations-n', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 14.5, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false } });
