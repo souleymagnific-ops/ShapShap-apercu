@@ -1239,6 +1239,17 @@ function setup() {
       'text-pitch-alignment': 'map', 'text-rotation-alignment': 'map', 'text-max-angle': 30, 'symbol-spacing': 350, 'text-padding': 4 },
     paint: { 'text-color': '#5D6672', 'text-halo-color': 'rgba(255,255,255,0.85)', 'text-halo-width': 1.2, 'text-emissive-strength': 1 } });
   map.addLayer({ id: 'route-walk', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0B1F3A', 'line-width': 4, 'line-dasharray': [0, 2], 'line-emissive-strength': 1 } });
+  // Le sens de la marche : de petits chevrons blancs sur fond sombre le long des pointillés.
+  try {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 36; const g = cv.getContext('2d');
+    g.fillStyle = '#0B1F3A'; g.beginPath(); g.arc(18, 18, 12, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#FFFFFF'; g.lineWidth = 3.4; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(14, 11); g.lineTo(22, 18); g.lineTo(14, 25); g.stroke();
+    map.addImage('fleche-marche', g.getImageData(0, 0, 36, 36), { pixelRatio: 2 });
+    map.addLayer({ id: 'route-walk-dir', type: 'symbol', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'walk'], minzoom: 14,
+      layout: { 'symbol-placement': 'line', 'symbol-spacing': 90, 'icon-image': 'fleche-marche', 'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 18, 1.1], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      paint: { 'icon-emissive-strength': 1 } });
+  } catch (_) {}
   map.addLayer({ id: 'route-ride', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#FF8A3D', 'line-width': 9, 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', slot: 'top', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 9, 'circle-color': ['match', ['get', 'k'], 'b', '#FF8A3D', '#0B1F3A'], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
   map.addLayer({ id: 'gares', type: 'circle', source: 'gares', slot: 'top', paint: { 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16, 0], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 9], 'circle-color': '#FFFFFF', 'circle-stroke-color': BRAND, 'circle-stroke-width': 3, 'circle-emissive-strength': 1, 'circle-pitch-alignment': 'map' } });
