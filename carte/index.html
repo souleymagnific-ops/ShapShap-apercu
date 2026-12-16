@@ -1033,7 +1033,7 @@ function setup() {
     ndiaga: { w: 8, big: true, v: 0.9, ban: 1.4 }, taxi: { w: 26, v: 1.05, ban: 0.6 }, clando: { w: 8, v: 1, ban: 2.2 },
     mobylette: { w: 9, v: 0.8, two: true }, tricycle: { w: 2, v: 0.6, ban: 5, two: true },
   };
-  for (const k of Object.keys(VEH)) addModelCached('veh-' + k, modelUrl('veh-' + k + '.glb') + '?v=1');
+  if (false) for (const k of Object.keys(VEH)) addModelCached('veh-' + k, modelUrl('veh-' + k + '.glb') + '?v=1');   // rien à télécharger tant que le trafic est masqué
   map.addSource('trafic', { type: 'geojson', data: empty });
   map.addLayer({ id: 'trafic', type: 'model', source: 'trafic', slot: 'middle', minzoom: 15.2, layout: { 'model-id': ['get', 'model'] },
     paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-opacity': ['interpolate', ['linear'], ['zoom'], 15.2, 0, 15.9, 1], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
@@ -1159,7 +1159,9 @@ function setup() {
     src.setData({ type: 'FeatureCollection', features: feats });
   };
   map.on('moveend', () => { tRoads = 0; });
-  requestAnimationFrame(trafficTick);
+  // Trafic masqué pour l'instant (conduite à revoir : conducteurs sur les deux-roues, arrêts, dépassements, fondus).
+  const TRAFIC_ON = false;
+  if (TRAFIC_ON) requestAnimationFrame(trafficTick);
   // Noms des rues redessinés par nous, posés au sol sous les véhicules : un bus ou un train qui passe dessus les cache
   // (ceux du fond de carte Mapbox s'affichent par-dessus tout). Même données (Mapbox Streets).
   try { map.setConfigProperty('basemap', 'showRoadLabels', false); } catch (_) {}
