@@ -583,14 +583,18 @@ function posAt(t, dkm, km = rameMid(t)) {
 }
 const rameMid = (t) => { const Lo = LOf(t), h = lenOf(t) / 2000; return Math.max(h, Math.min(Lo.L - h, t.km)); };
 const sideOf = (t) => specOf(t).side(t.dir === 'out' ? 1 : -1);
-function carsOf(t) {
-  const f = [], sp = specOf(t), len = lenOf(t) / 1000;
+// Vue de haut : la vraie rame (ou le vrai bus) grossie pour rester lisible, au moins ~60 px à l'écran
+// (44 px pour un bus), au lieu d'un dessin ; elle reprend sa taille réelle en zoomant. Les voitures restent
+// collées les unes aux autres : leur écart grandit avec elles.
+const scaleOf = (t, mpp) => Math.min(40, Math.max(1, ((lidOf(t) === 'BRT' ? 44 : 60) * mpp) / lenOf(t)));
+function carsOf(t, S = t.S || 1) {
+  const f = [], sp = specOf(t), len = lenOf(t) / 1000, sc = [S, S, S];
   // La position du véhicule désigne son milieu : arrêté en gare, il est centré sur le quai.
   // Aux terminus, il reste entier sur la voie (garé entre les butoirs et le bout du quai).
   let off = 0;
   for (const [m, model, turn] of sp.parts) {
-    const p = posAt(t, len / 2 - (off + m / 2) / 1000);
-    f.push({ type: 'Feature', properties: { key: t.key, model, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
+    const p = posAt(t, S * (len / 2 - (off + m / 2) / 1000));
+    f.push({ type: 'Feature', properties: { key: t.key, model, sc, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
     off += m;
   }
   return f;
@@ -618,14 +622,16 @@ function segOf(t, mpp) {
   for (let i = 0; i < n; i++) { const a = Lm / 2 - i * (car + gap); f.push({ type: 'Feature', properties: { key: t.key, k: i === 0 ? 'tete' : 'voiture', lid }, geometry: { type: 'LineString', coordinates: path(a - car, a) } }); }
   return f;
 }
+const TRAIN_BARS = false;   // les anciennes barres de couleur de la vue de loin, remplacées par les rames grossies
 function drawTrains() {
   if (!line || !map.getSource('trains')) return;
   const f = [], seg = [], z = map.getZoom(), mpp = (78271.517 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / 2 ** z;
   for (const t of trains.values()) if (!t.hidden) {
+    t.S = scaleOf(t, mpp);
     f.push(...carsOf(t));
     // Un point au milieu de la rame pour la vue de loin (fondu avec la maquette 3D quand on zoome).
     f.push({ type: 'Feature', properties: { key: t.key, model: 'point', next: t.next || '', lid: lidOf(t) }, geometry: { type: 'Point', coordinates: posAt(t, 0).ll } });
-    if (z < 16.9) seg.push(...segOf(t, mpp));
+    if (TRAIN_BARS && z < 16.9) seg.push(...segOf(t, mpp));
     // De nuit : la flaque de lumière des phares sur la voie, juste devant la rame.
     const sd = t.dir === 'out' ? 1 : -1;
     if (lidOf(t) === 'TER') f.push({ type: 'Feature', properties: { key: t.key, model: 'beam' }, geometry: { type: 'Point', coordinates: at(rameMid(t) + sd * (2 * CAR_M + 10) / 1000, sd < 0 ? 1 : 0).ll } });
@@ -757,7 +763,7 @@ function onMessage(m) {
     calm = !!m.calm;
     try { map.setPixelRatio(m.eco ? 1.5 : Math.min(window.devicePixelRatio || 1, 2.5)); } catch (_) {}
     for (const id of ['trains', 'lm', 'quais']) if (map.getLayer(id)) map.setPaintProperty(id, 'model-cast-shadows', !m.eco);
-    for (const id of ['trains', 'trains-n', 'trains-beam', 'trains-loin', 'trains-voit', 'trains-info']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', m.showTrains ? (id === 'trains-n' || id === 'trains-beam' ? (night() ? 'visible' : 'none') : 'visible') : 'none');
+    for (const id of ['trains', 'trains-haut', 'trains-n', 'trains-beam', 'trains-loin', 'trains-voit', 'trains-info']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', m.showTrains ? (id === 'trains-n' || id === 'trains-beam' ? (night() ? 'visible' : 'none') : 'visible') : 'none');
     map.setPaintProperty('ter-line', 'line-opacity', m.contrast ? 1 : ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.45]);
     map.setPaintProperty('ter-line', 'line-width', m.contrast ? ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7] : ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 4]);
     disp = { eco: !!m.eco, real: m.real !== false };
@@ -1059,7 +1065,7 @@ function setup() {
   map.addLayer({ id: 'lm-clip', type: 'clip', source: 'lm-clip', slot: 'middle', layout: { 'clip-layer-types': ['model', 'symbol'], 'clip-layer-scope': ['basemap'] } });
   map.addLayer({ id: 'quais', type: 'model', source: 'quais', slot: 'middle', minzoom: 13, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'lm', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
-  map.addLayer({ id: 'lm-n', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
+  map.addLayer({ id: 'lm-n', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-scale': ['array', 'number', 3, ['get', 'sc']], 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
   // De nuit, la ligne garde une lueur (comme chez Tracé) au lieu de disparaître dans le noir.
   map.addLayer({ id: 'ter-glow', type: 'line', source: 'ter', slot: 'middle', layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'line-color': BRAND, 'line-opacity': 0.45, 'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 4, 17, 14], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 8, 17, 26], 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'ter-casing', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': '#FFFFFF', 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3.5, 16, 7], 'line-emissive-strength': 1 } });
@@ -1239,9 +1245,11 @@ function setup() {
   map.addLayer({ id: 'gares-nom', type: 'symbol', source: 'gares', slot: 'top', minzoom: 11, layout: { 'text-field': ['get', 'name'], 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 12, 16, 15], 'text-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 1.3]], 16, ['literal', [0, 0]]], 'text-anchor': ['step', ['zoom'], 'top', 16, 'center'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'symbol-z-elevate': true, 'text-allow-overlap': true }, paint: { 'symbol-z-offset': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 16], 'text-color': '#0B1F3A', 'text-halo-color': '#FFFFFF', 'text-halo-width': 2, 'text-emissive-strength': 1, 'text-occlusion-opacity': 0.35 } });
   map.addLayer({ id: 'arrets', type: 'circle', source: 'arrets', slot: 'top', paint: { 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16, 0], 'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 15, 1, 16, 0], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7], 'circle-color': '#FFFFFF', 'circle-stroke-color': BRT_COL, 'circle-stroke-width': 3, 'circle-emissive-strength': 1, 'circle-pitch-alignment': 'map' } });
   map.addLayer({ id: 'arrets-nom', type: 'symbol', source: 'arrets', slot: 'top', minzoom: 13, layout: { 'text-field': ['get', 'name'], 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 12, 16, 15], 'text-offset': ['interpolate', ['linear'], ['zoom'], 15, ['literal', [0, 1.3]], 16, ['literal', [0, 0]]], 'text-anchor': ['step', ['zoom'], 'top', 16, 'center'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'symbol-z-elevate': true, 'text-allow-overlap': true }, paint: { 'symbol-z-offset': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 16], 'text-color': '#06603A', 'text-halo-color': '#FFFFFF', 'text-halo-width': 2, 'text-emissive-strength': 1, 'text-occlusion-opacity': 0.35 } });
-  map.addLayer({ id: 'trains', type: 'model', source: 'trains', slot: 'top', minzoom: 13.5, filter: ['match', ['get', 'model'], ['point', 'beam'], false, true], layout: { 'model-id': ['get', 'model'] }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 15, 1], 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
+  // De haut (rames grossies) sans ombres, qui seraient démesurées ; de près, taille réelle avec ombres.
+  map.addLayer({ id: 'trains-haut', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, maxzoom: 15.5, filter: ['match', ['get', 'model'], ['point', 'beam'], false, true], layout: { 'model-id': ['get', 'model'] }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 10.5, 0, 11.2, 1], 'model-scale': ['array', 'number', 3, ['get', 'sc']], 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
+  map.addLayer({ id: 'trains', type: 'model', source: 'trains', slot: 'top', minzoom: 15.5, filter: ['match', ['get', 'model'], ['point', 'beam'], false, true], layout: { 'model-id': ['get', 'model'] }, paint: { 'model-scale': ['array', 'number', 3, ['get', 'sc']], 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'trains-beam', type: 'circle', source: 'trains', slot: 'top', minzoom: 15, filter: ['==', ['get', 'model'], 'beam'], layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'circle-color': '#FFF2D6', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.55], 'circle-blur': 0.85, 'circle-pitch-alignment': 'map', 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 15, 4, 17, 15, 19, 60], 'circle-emissive-strength': 1 } });
-  map.addLayer({ id: 'trains-n', type: 'model', source: 'trains', slot: 'top', minzoom: 14, filter: ['match', ['get', 'model'], ['point', 'beam'], false, true], layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
+  map.addLayer({ id: 'trains-n', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, filter: ['match', ['get', 'model'], ['point', 'beam'], false, true], layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
   // Transition douce : le point reste jusqu'à ce que la rame soit lisible sur un téléphone (zoom ~16,5), puis s'efface pendant qu'elle apparaît.
   map.addLayer({ id: 'trains-loin', type: 'line', source: 'trains-seg', slot: 'top', maxzoom: 16.9, filter: ['==', ['get', 'k'], 'cadre'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 11, 14, 13, 16, 15], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 1, 16.8, 0], 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'trains-voit', type: 'line', source: 'trains-seg', slot: 'top', maxzoom: 16.9, filter: ['!=', ['get', 'k'], 'cadre'], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'lid'], 'BRT', ['match', ['get', 'k'], 'tete', '#06603A', BRT_COL], ['match', ['get', 'k'], 'tete', '#14298F', BRAND]], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7.5, 14, 9, 16, 10.5], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 1, 16.8, 0], 'line-emissive-strength': 1 } });
