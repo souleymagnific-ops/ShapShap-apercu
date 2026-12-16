@@ -665,7 +665,7 @@ function onMessage(m) {
   if (m.type === 'init') {
     line = measure(m.shape); line.gap = TRACK_GAP; LN.TER = line;
     GENO.lines = [[m.shape.map(([la, lo]) => [lo, la]), 9], ...['out', 'back'].filter((d) => m.brt?.lanes?.[d]).map((d) => [m.brt.lanes[d].shape.map(([la, lo]) => [lo, la]), 5])];
-    GENO.holes = m.stations.map((st) => ({ lon: st.lng, lat: st.lat, r: 60 })); GENO.ready = true; nearTiles();
+    GENO.holes.push(...m.stations.map((st) => ({ lon: st.lng, lat: st.lat, r: 60 }))); GENO.ready = true; nearTiles();
     if (m.brt) {
       LN.BRT = measure(m.brt.shape); LN.BRT.gap = 1.8;
       // Voies réelles de chaque sens, avec pour chaque station : km de la ligne → km sur la voie.
@@ -770,7 +770,7 @@ function onMessage(m) {
   } else if (m.type === 'ambiance') {
     const p = m.preset === 'auto' ? preset(dakarHour()) : m.preset;
     map.setConfigProperty('basemap', 'lightPreset', p);
-    for (const id of ['trains-n', 'lm-n', 'trains-beam', 'ter-glow', 'brt-stations-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
+    for (const id of ['trains-n', 'lm-n', 'trains-beam', 'ter-glow', 'brt-stations-n', 'monuments-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', p === 'night' || p === 'dusk' ? 'visible' : 'none');
     applyReal();
   }
 }
@@ -803,7 +803,7 @@ function setup() {
   const loadZone = (d) => {
     if (LOADED.includes(d)) return;
     const f = 'decor/' + d.model.replace('decor-', '');
-    for (const k of ['', '-w', '-d', '-g', '-n']) addModelCached(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=7');
+    for (const k of ['', '-w', '-d', '-g', '-n']) addModelCached(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=8');
     LOADED.push(d);
     if (map.getSource('decor')) { map.getSource('decor').setData(decorData()); hideInDecor(); }
   };
@@ -1013,6 +1013,16 @@ function setup() {
   map.addSource('stations-brt', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: STATIONS_BRT.map((st) => ({ type: 'Feature', properties: { model: st.model }, geometry: { type: 'Point', coordinates: st.ll } })) } });
   map.addLayer({ id: 'brt-stations', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 14.5, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'brt-stations-n', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 14.5, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false } });
+  // Monuments de Dakar (scripts/monuments/monuments.py) sur leurs vraies emprises : visibles de loin, comme des repères.
+  const MONUMENTS = [{"key": "mcn", "name": "Musée des Civilisations Noires", "model": "mon-mcn", "ll": [-17.4350724, 14.67745], "r": 48.6}, {"key": "gmd", "name": "Grande Mosquée de Dakar", "model": "mon-gmd", "ll": [-17.4425611, 14.678133], "r": 69.3}, {"key": "mas", "name": "Massalikoul Djinane", "model": "mon-mas", "ll": [-17.4486466, 14.7010755], "r": 79.1}, {"key": "arene", "name": "Arène nationale de lutte", "model": "mon-arene", "ll": [-17.3989189, 14.761428], "r": 71.0}, {"key": "stade", "name": "Stade Abdoulaye Wade", "model": "mon-stade", "ll": [-17.2010573, 14.7323464], "r": 131.2}, {"key": "cathedrale", "name": "Cathédrale du Souvenir africain", "model": "mon-cathedrale", "ll": [-17.4376239, 14.6653978], "r": 34.0}];
+  for (const mo of MONUMENTS) for (const k of ['', '-n']) addModelCached(mo.model + k, ASSETS[mo.model + k + '.glb'] || modelUrl(mo.model + k + '.glb') + '?v=1');
+  map.addSource('monuments', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: MONUMENTS.map((mo) => ({ type: 'Feature', properties: { model: mo.model, name: mo.name }, geometry: { type: 'Point', coordinates: mo.ll } })) } });
+  map.addLayer({ id: 'monuments', type: 'model', source: 'monuments', slot: 'middle', minzoom: 12, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
+  map.addLayer({ id: 'monuments-n', type: 'model', source: 'monuments', slot: 'middle', minzoom: 12, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false } });
+  map.addLayer({ id: 'monuments-nom', type: 'symbol', source: 'monuments', slot: 'top', minzoom: 13.5,
+    layout: { 'text-field': ['get', 'name'], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.5, 11, 17, 13.5], 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-max-width': 9 },
+    paint: { 'text-color': '#3A3F47', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4, 'text-emissive-strength': 1 } });
+  GENO.holes.push(...MONUMENTS.map((mo) => ({ lon: mo.ll[0], lat: mo.ll[1], r: mo.r })));
   // Noms des rues redessinés par nous, posés au sol sous les véhicules : un bus ou un train qui passe dessus les cache
   // (ceux du fond de carte Mapbox s'affichent par-dessus tout). Même données (Mapbox Streets).
   try { map.setConfigProperty('basemap', 'showRoadLabels', false); } catch (_) {}
