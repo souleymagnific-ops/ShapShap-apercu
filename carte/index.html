@@ -26,17 +26,20 @@ html,body,#map{margin:0;height:100%;background:#EEF1EC;overflow:hidden}
 /* global earcut */
 const GEN = (() => {
   const WALLS = ['#F6F6F3', '#EEEFEC', '#E3E7EA', '#D6E0E7', '#DCE8E1', '#F0E2DF', '#E7EAF2', '#E4DDEA', '#F4F1E8', '#D3DAE0', '#E8F0F2', '#F2E6E9'];
+  // Palettes d'après le quartier de la gare de Dakar : une base neutre (blanc, ivoire, gris clair, sable),
+  // quelques tons chauds (ocre, terre cuite, brique) et de rares accents bordeaux. Une famille par quartier,
+  // pour que Dakar ne soit pas uniforme, sans couleurs bonbon.
   const PALS = [
-    [['#F2B5A7', '#A8D5E2', '#F6E27F', '#B9E3C6', '#F4F4F0', '#D8C3E6', '#F7C9D4', '#9FC9EB'], ['#C8553D', '#2A9D8F', '#E9B730', '#3D7DCA']],
-    [['#CFE8D5', '#9CCFB4', '#BFD7EA', '#E6EEF2', '#F4F4F0', '#E7B8A4', '#B5D3C4', '#DDE7F4'], ['#2F7A5B', '#2E6F95', '#D96C4A', '#6FAE8C']],
-    [['#F3C9B5', '#E9EEF5', '#C7D9F0', '#F5E6A8', '#DCC7E8', '#F0F0EC', '#B8D8D0', '#F6D3C2'], ['#B5453A', '#5A4E9C', '#2A8C82', '#E07B39']],
-    [WALLS, ['#C8553D', '#2E6F95']],
+    [['#F5F3EE', '#EDEBE5', '#E4D8C0', '#F1ECE2', '#E6E6E2', '#DCD6CB'], ['#8E2A1C', '#B4532F', '#C08A4A']],
+    [['#F3EEE4', '#EADFCB', '#E8E4DC', '#F6F4EF', '#DED3BF', '#E9E1D3'], ['#A9512F', '#C9874A', '#7A2216']],
+    [['#F6F6F3', '#EEEFEC', '#E3E5E4', '#E4D8C0', '#F0EBE0', '#D9D8D2'], ['#8E2A1C', '#B4532F', '#C9874A']],
+    [['#EFE6D6', '#F5F1E8', '#E2D5BD', '#EBE7E0', '#F2E9DA', '#DCD2C2'], ['#9C3B24', '#C27A3E', '#7A2216']],
   ];
   const METAL = ['#D9DEE3', '#C9D3DB', '#E1E4E6', '#BCC9D4', '#CED8D2'];
   const GLASS = '#33414E', SHOP = '#56606B', TANK = '#2A2F35';
-  const ROOFS = ['#D5D8DB', '#CACDCC', '#DCDCD6', '#C3C7C9', '#D1D0CB'];
+  const ROOFS = ['#9C948A', '#A8A196', '#B3ADA4', '#A59C90', '#BDB7AE'];   // béton patiné, entre gris et brun (d'après la gare, en plus clair vu d'en haut)
   const CAP = '#EDEDEA', CONCRETE = '#A9AAA5', REBAR = '#6E3B24', DISH = '#ECECE8', DOOR = '#4A5560';
-  const SHUTTERS = ['#5E7F6A', '#7A5A3E', '#E8E6DF', '#4F6D86', '#8C3B2E'];
+  const SHUTTERS = ['#6E7A6A', '#7A5A3E', '#E8E6DF', '#5E6B73', '#8C3B2E'];
   const AWNINGS = ['#2E7D4F', '#C8553D', '#2E6F95', '#E9B730', '#7A3E8E', '#D9D9D9', '#1F8A70'];
   const RIDEAU = '#8C9399', RIDEAU2 = '#7A8187';
   const LIT = ['#FFD99A', '#FFE3B0', '#FFF1D6', '#FFCF85', '#F7F4EA'];
@@ -327,7 +330,7 @@ const GEN = (() => {
         let wall, trim = null;
         const [BW, BA] = rnd.random() < 0.3 ? rnd.choice(PALS) : [ZW, ZA];   // un tiers des façades d'une autre palette : pas de frontière nette entre quartiers
         if (kind === 'hangar') wall = rnd.choice(METAL);
-        else { wall = BA.length && rnd.random() < 0.14 ? rnd.choice(BA) : rnd.choice(BW); trim = rnd.random() < 0.3 ? rnd.choice(['#FFFFFF', '#F4F4F0']) : null; }
+        else { wall = BA.length && rnd.random() < 0.12 ? rnd.choice(BA) : rnd.choice(BW); trim = rnd.random() < 0.3 ? rnd.choice(['#FFFFFF', '#F4F4F0']) : null; }
         const shop = kind === 'immeuble' && lv >= 2 && a > 80 && rnd.random() < 0.55;
         const shutc = rnd.choice(SHUTTERS), pshut = rnd.choice([0, 0.3, 0.6]);
         const balc = kind === 'immeuble' && lv >= 2 && rnd.random() < 0.25, balcC = rnd.choice([wall, wall, '#F4F4F0']);
@@ -471,9 +474,12 @@ function takeAsset(file, b64) {
   ASSETS[file] = URL.createObjectURL(new Blob([u8], { type: 'model/gltf-binary' }));
 }
 const dakarHour = () => new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
-// Mode réaliste : sol de Dakar un peu sablé, parcs plus secs, bâtiments Mapbox (hors décor) aux teintes variées,
+// Mode réaliste : fond sobre à peine sablé, bâtiments Mapbox (hors décor) aux teintes de la gare,
 // arbres d'OpenStreetMap à la place des arbres génériques, léger voile de chaleur.
-const REAL_WALLS = ['#F3EFE6', '#E9DCC4', '#F1DACB', '#DDE4E8', '#ECE4C8', '#F2E3B6', '#D9E3D4', '#EFD5C6', '#E4DDEA', '#FAFAF7', '#E2D2BC', '#D5DEE6'];
+const REAL_WALLS = ['#F5F3EE', '#EDEBE5', '#E4D8C0', '#F1ECE2', '#E6E6E2', '#DCD6CB', '#F3EEE4', '#EADFCB', '#E8E4DC', '#DED3BF', '#F6F6F3', '#C08A4A'];
+// Fond sobre (façon Plans / IDF Mobilités) : thème estompé, sol à peine sablé, routes blanches, eau et parcs adoucis.
+// La couleur vive reste aux trains, bus, itinéraires et lieux choisis.
+const SOBRE = { theme: 'faded', colorLand: '#F1E8D8', colorGreenspace: '#DCE5C8', colorWater: '#BCD8E6', colorMotorways: '#FFFFFF', colorTrunks: '#FFFFFF', colorRoads: '#FFFFFF' };
 const applyFog = () => {
   try {
     if (dust) map.setFog({ color: 'rgb(232, 218, 190)', 'high-color': 'rgb(214, 196, 160)', 'horizon-blend': 0.25, range: [0.4, 5] });
@@ -484,11 +490,10 @@ const applyFog = () => {
 const applyReal = () => {
   const real = disp.real, trees = real && !disp.eco, nt = night();
   try {
-    if (!applyReal.def) applyReal.def = { land: map.getConfigProperty('basemap', 'colorLand'), green: map.getConfigProperty('basemap', 'colorGreenspace') };
+    if (!applyReal.def) applyReal.def = Object.fromEntries(Object.keys(SOBRE).map((k) => [k, map.getConfigProperty('basemap', k)]));
     map.setConfigProperty('basemap', 'show3dTrees', !disp.eco && !real);
     map.setConfigProperty('basemap', 'show3dObjects', !flat);
-    map.setConfigProperty('basemap', 'colorLand', real ? '#EFE7D8' : applyReal.def.land);
-    map.setConfigProperty('basemap', 'colorGreenspace', real ? '#C5D49F' : applyReal.def.green);
+    for (const k of Object.keys(SOBRE)) map.setConfigProperty('basemap', k, real ? SOBRE[k] : applyReal.def[k]);
   } catch (_) {}
   if (map.getLayer('bldg')) map.setPaintProperty('bldg', 'fill-extrusion-color', real ? ['to-color', ['at', ['%', ['to-number', ['id'], 0], REAL_WALLS.length], ['literal', REAL_WALLS]]] : '#E8E9EB');
   if (map.getLayer('arbres')) map.setLayoutProperty('arbres', 'visibility', trees && !flat ? 'visible' : 'none');
@@ -803,7 +808,7 @@ function setup() {
   const loadZone = (d) => {
     if (LOADED.includes(d)) return;
     const f = 'decor/' + d.model.replace('decor-', '');
-    for (const k of ['', '-w', '-d', '-g', '-n']) addModelCached(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=8');
+    for (const k of ['', '-w', '-d', '-g', '-n']) addModelCached(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=9');
     LOADED.push(d);
     if (map.getSource('decor')) { map.getSource('decor').setData(decorData()); hideInDecor(); }
   };
