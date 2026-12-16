@@ -416,7 +416,8 @@ const GEN = (() => {
 self.onmessage = async (e) => {
   const { key, url, o, lvl } = e.data;
   try {
-    let buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    let res; try { const c = await caches.open('shapshap-carte-v1'); res = await c.match(url); if (!res) { res = await fetch(url); if (res.ok) c.put(url, res.clone()).catch(() => {}); } } catch (_) { res = await fetch(url); }
+    let buf = new Uint8Array(await res.arrayBuffer());
     if (buf[0] === 0x1f && buf[1] === 0x8b) buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     const feats = JSON.parse(new TextDecoder().decode(buf)).features;
     const r = GEN.tile(feats, o);
@@ -445,6 +446,23 @@ const send = (o) => window.ReactNativeWebView && window.ReactNativeWebView.postM
 const INAPP = !!window.ReactNativeWebView, ASSETS = {};
 let assetsIn = !INAPP, onAssets = null;
 const modelUrl = (file) => ASSETS[file] || location.href.replace(/carte\/.*$/, 'models/') + file;
+// Hors connexion : les fichiers de la carte déjà téléchargés (décor, arbres, emprises des quartiers) sont gardés
+// sur le téléphone et resservis depuis ce cache. Chaque fichier porte sa version (?v=…), donc un fichier en cache
+// est toujours le bon : pas besoin de le retélécharger.
+const CACHE = 'shapshap-carte-v1';
+const cachedFetch = async (url) => {
+  if (url.startsWith('blob:') || url.startsWith('data:')) return fetch(url);
+  try {
+    const c = await caches.open(CACHE), hit = await c.match(url);
+    if (hit) return hit;
+    const r = await fetch(url); if (r.ok) c.put(url, r.clone()).catch(() => {});
+    return r;
+  } catch (_) { return fetch(url); }
+};
+const addModelCached = (id, url) => {
+  if (url.startsWith('blob:') || url.startsWith('data:')) { map.addModel(id, url); return; }
+  cachedFetch(url).then((r) => { if (!r.ok) throw 0; return r.blob(); }).then((b) => map.addModel(id, URL.createObjectURL(b))).catch(() => map.addModel(id, url));
+};
 // Filet de sécurité : sans modèles reçus au bout de 10 s, la carte démarre quand même (modèles lus en ligne).
 if (INAPP) setTimeout(() => { if (!assetsIn) { assetsIn = true; if (onAssets) { const f = onAssets; onAssets = null; f(); } } }, 10000);
 function takeAsset(file, b64) {
@@ -785,7 +803,7 @@ function setup() {
   const loadZone = (d) => {
     if (LOADED.includes(d)) return;
     const f = 'decor/' + d.model.replace('decor-', '');
-    for (const k of ['', '-w', '-d', '-g', '-n']) map.addModel(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=7');
+    for (const k of ['', '-w', '-d', '-g', '-n']) addModelCached(d.model + k, ASSETS[f + k + '.glb'] || modelUrl(f + k + '.glb') + '?v=7');
     LOADED.push(d);
     if (map.getSource('decor')) { map.getSource('decor').setData(decorData()); hideInDecor(); }
   };
@@ -817,12 +835,12 @@ function setup() {
   decorLayer('decor-g', '-g', { minzoom: NEAR, filter: ['get', 'full'], layout: { visibility: night() ? 'none' : 'visible' } });
   decorLayer('decor-n', '-n', { minzoom: NEAR, filter: ['get', 'full'], layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'model-emissive-strength': 1 } });
   // Arbres du mode réaliste (scripts/arbres-realiste.py) : neem, eucalyptus, baobab, palmier, aux emplacements d'OpenStreetMap.
-  for (const k of ['n', 'e', 'b', 'p']) map.addModel('arbre-' + k, ASSETS['arbre-' + k + '.glb'] || modelUrl('arbre-' + k + '.glb') + '?v=1');
+  for (const k of ['n', 'e', 'b', 'p']) addModelCached('arbre-' + k, ASSETS['arbre-' + k + '.glb'] || modelUrl('arbre-' + k + '.glb') + '?v=1');
   map.addSource('arbres', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'arbres', type: 'model', source: 'arbres', slot: 'middle', minzoom: 14.5, layout: { 'model-id': ['concat', 'arbre-', ['get', 'k']], visibility: 'none' },
     paint: { 'model-scale': ['array', 'number', 3, ['get', 's']], 'model-rotation': ['array', 'number', 3, ['get', 'r']], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false,
       'model-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.2, 1] } });
-  fetch(modelUrl('arbres.json') + '?v=1').then((r) => r.json()).then((list) => map.getSource('arbres').setData({ type: 'FeatureCollection',
+  cachedFetch(modelUrl('arbres.json') + '?v=1').then((r) => r.json()).then((list) => map.getSource('arbres').setData({ type: 'FeatureCollection',
     features: list.map(([lon, lat, k, sc, rot]) => ({ type: 'Feature', properties: { k, s: [sc * 0.8, sc * 0.8, sc * 0.8], r: [0, 0, rot] }, geometry: { type: 'Point', coordinates: [lon, lat] } })) })).catch(() => {});
   applyReal();
   // Les bâtiments Mapbox dont le centre tombe dans une zone de décor sont masqués (repérés au fil du chargement des tuiles).
@@ -889,7 +907,7 @@ function setup() {
   // Overture quand la caméra s'en approche, retirés quand elle s'éloigne. Les quatre zones des gares gardent leur décor.
   const ZONES_DONE = DECOR.map((d) => ({ lon: d.ll[0], lat: d.ll[1], r: d.r }));
   let REGION = null; const TILES = new Map();   // clé → { d, lvl: 'light' | 'full' (modèles en place), job: niveau en cours de fabrication, urls }
-  fetch(modelUrl('region/index.json') + '?v=2').then((r) => r.json()).then((j) => { REGION = j; nearTiles(); }).catch(() => {});
+  cachedFetch(modelUrl('region/index.json') + '?v=2').then((r) => r.json()).then((j) => { REGION = j; nearTiles(); }).catch(() => {});
   let worker = null;
   try { worker = new Worker(URL.createObjectURL(new Blob([document.getElementById('gen-src').textContent], { type: 'text/javascript' }))); } catch (_) {}
   const queue = []; let busy = false;   // [clé, niveau]
@@ -991,7 +1009,7 @@ function setup() {
   // Stations du BRT en 3D (scripts/brt/stations.py, d'après les quais d'OpenStreetMap) : quai, piliers, auvent solaire,
   // parois vitrées, bancs ; éclairées la nuit.
   const STATIONS_BRT = [{"model": "brt-st-0", "ll": [-17.398573, 14.7742149]}, {"model": "brt-st-1", "ll": [-17.4230489, 14.7619709]}, {"model": "brt-st-2", "ll": [-17.4501308, 14.7407457]}, {"model": "brt-st-3", "ll": [-17.4606663, 14.7125456]}, {"model": "brt-st-4", "ll": [-17.4495626, 14.692785]}, {"model": "brt-st-5", "ll": [-17.4413085, 14.6758695]}];
-  for (const st of STATIONS_BRT) for (const k of ['', '-n']) map.addModel(st.model + k, ASSETS[st.model + k + '.glb'] || modelUrl(st.model + k + '.glb') + '?v=2');
+  for (const st of STATIONS_BRT) for (const k of ['', '-n']) addModelCached(st.model + k, ASSETS[st.model + k + '.glb'] || modelUrl(st.model + k + '.glb') + '?v=2');
   map.addSource('stations-brt', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: STATIONS_BRT.map((st) => ({ type: 'Feature', properties: { model: st.model }, geometry: { type: 'Point', coordinates: st.ll } })) } });
   map.addLayer({ id: 'brt-stations', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 14.5, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'brt-stations-n', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 14.5, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false } });
