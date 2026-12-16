@@ -507,7 +507,7 @@ const applyReal = () => {
   if (map.getLayer('bldg')) map.setPaintProperty('bldg', 'fill-extrusion-color', real ? ['to-color', ['at', ['%', ['to-number', ['id'], 0], REAL_WALLS.length], ['literal', REAL_WALLS]]] : '#E8E9EB');
   if (map.getLayer('arbres')) map.setLayoutProperty('arbres', 'visibility', trees && !flat ? 'visible' : 'none');
   if (map.getLayer('bldg')) map.setLayoutProperty('bldg', 'visibility', 'none');   // remplacés par nos silhouettes (plus bas)
-  for (const id of ['sil', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || (id === 'decor-n' && !nt) || (id === 'decor-g' && nt) ? 'none' : 'visible');
+  for (const id of ['sil', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', !BATIMENTS_ON || flat || (id === 'decor-n' && !nt) || (id === 'decor-g' && nt) ? 'none' : 'visible');
   applyFog();
 };
 const night = () => ['night', 'dusk'].includes(map.getConfigProperty ? map.getConfigProperty('basemap', 'lightPreset') : '');
@@ -526,6 +526,9 @@ let follow = null, fLvl = 2, fBrg = null, fT = 0, flat = false, padBottom = 0, c
 let disp = { eco: false, real: true }, dust = false;
 // Bâtiments de toute la région : options du générateur (voies et gares à laisser libres), remplies à l'« init ».
 const GENO = { ready: false, lines: [], holes: [] };
+// Bâtiments 3D (décor des gares, carreaux de la région, silhouettes) : coupés pour l'instant, le téléphone chauffait trop.
+// Monuments, gares, quais, trains et bus restent. Remettre à true pour les retrouver.
+const BATIMENTS_ON = false;
 let nearTiles = () => {};
 // Vues de suivi (zoom relatif au niveau ×1–×4, inclinaison, cap) : derrière le train, en cabine, de dessus, en hélicoptère.
 const VIEWS = { arriere: { dz: 0, pitch: 68, brg: 'train' }, cabine: { dz: 1.2, pitch: 78, brg: 'train', ahead: 0.045 }, dessus: { dz: -0.5, pitch: 0, brg: 'train' }, helico: { dz: -0.5, pitch: 62, brg: 'spin' } };
@@ -824,6 +827,7 @@ function setup() {
     if (map.getSource('decor')) { map.getSource('decor').setData(decorData()); hideInDecor(); }
   };
   const nearZones = () => {
+    if (!BATIMENTS_ON) return;
     if (map.getZoom() < 12.5) return;
     const c = map.getCenter();
     for (const d of DECOR) {
@@ -985,7 +989,7 @@ function setup() {
     dropModels(t);
   };
   nearTiles = () => {
-    if (!REGION || !GENO.ready || !worker) return;
+    if (!BATIMENTS_ON || !REGION || !GENO.ready || !worker) return;
     const c = map.getCenter(), z = map.getZoom(), S = REGION.step;
     const kx = 111320 * Math.cos((c.lat * Math.PI) / 180), ky = 110574;
     // De près : carreaux complets (façades, toits, balcons) ; autour : murs unis et toits, plus légers à fabriquer.
