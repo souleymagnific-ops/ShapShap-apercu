@@ -303,7 +303,9 @@ const GEN = (() => {
       if (a > 50 && rnd.random() < 0.4) for (let k = 0, m = rnd.choice([1, 1, 2]); k < m; k++) { const s = spot(); if (s) dish(det, s[0], s[1], y, rnd); }
     };
 
-    let kept = 0;
+    let kept = 0; const sil = [];
+    // dans une zone de décor des gares : la silhouette s'efface quand le décor de la zone est chargé
+    const inZone = (c) => done.findIndex(([x, n, r]) => Math.hypot(c[0] - x, c[1] - n) < r) + 1;   // 0 : hors zone
     for (const f of feats) {
       const g = f.geometry; if (!g) continue;
       const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
@@ -315,7 +317,7 @@ const GEN = (() => {
         if (a < 12) continue;
         const c = centroid(ring);
         if (Math.hypot(c[0], c[1]) > (o.R || 1e9)) continue;
-        if (done.some(([x, n, r]) => Math.hypot(c[0] - x, c[1] - n) < r)) continue;
+        if (!o.sil && done.some(([x, n, r]) => Math.hypot(c[0] - x, c[1] - n) < r)) continue;
         if (holes.some(([x, n, r]) => inside(ring, x, n) || edgeDist(ring, x, n) < r)) continue;
         if (onTrack(ring)) continue;
         const pid = String((f.properties && f.properties.id) || ring[0].join()), rnd = RNG(pid);
@@ -331,6 +333,11 @@ const GEN = (() => {
         const [BW, BA] = rnd.random() < 0.3 ? rnd.choice(PALS) : [ZW, ZA];   // un tiers des façades d'une autre palette : pas de frontière nette entre quartiers
         if (kind === 'hangar') wall = rnd.choice(METAL);
         else { wall = BA.length && rnd.random() < 0.12 ? rnd.choice(BA) : rnd.choice(BW); trim = rnd.random() < 0.3 ? rnd.choice(['#FFFFFF', '#F4F4F0']) : null; }
+        if (o.sil) {   // silhouette vue de haut : même hauteur et même couleur que le bâtiment 3D, contour simplifié
+          const r2 = simplify(ring, 1.2), out = [];
+          for (const [x, n] of r2.length >= 3 ? r2 : ring) out.push(Math.round((o.lon0 + x / KX) * 1e6) / 1e6, Math.round((o.lat0 + n / KZ) * 1e6) / 1e6);
+          sil.push([out, Math.round(H * 10) / 10, wall, inZone(c)]); kept++; continue;
+        }
         const shop = kind === 'immeuble' && lv >= 2 && a > 80 && rnd.random() < 0.55;
         const shutc = rnd.choice(SHUTTERS), pshut = rnd.choice([0, 0.3, 0.6]);
         const balc = kind === 'immeuble' && lv >= 2 && rnd.random() < 0.25, balcC = rnd.choice([wall, wall, '#F4F4F0']);
@@ -410,6 +417,7 @@ const GEN = (() => {
         kept++;
       }
     }
+    if (o.sil) return { kept, sil };
     const files = o.light ? { '': day.glb(), '-w': far.glb() } : { '': day.glb(), '-w': far.glb(), '-d': det.glb(), '-g': litday.glb(), '-n': night.glb() };
     return { kept, tris: [day, far, det, litday, night].map((m) => m.triangles), files };
   }
@@ -424,7 +432,8 @@ self.onmessage = async (e) => {
     if (buf[0] === 0x1f && buf[1] === 0x8b) buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     const feats = JSON.parse(new TextDecoder().decode(buf)).features;
     const r = GEN.tile(feats, o);
-    self.postMessage({ key, lvl, files: r.files, kept: r.kept }, Object.values(r.files));
+    if (o.sil) self.postMessage({ key, lvl, sil: r.sil, kept: r.kept });
+    else self.postMessage({ key, lvl, files: r.files, kept: r.kept }, Object.values(r.files));
   } catch (err) { self.postMessage({ key, lvl, error: String(err) }); }
 };
 </script>
@@ -497,7 +506,8 @@ const applyReal = () => {
   } catch (_) {}
   if (map.getLayer('bldg')) map.setPaintProperty('bldg', 'fill-extrusion-color', real ? ['to-color', ['at', ['%', ['to-number', ['id'], 0], REAL_WALLS.length], ['literal', REAL_WALLS]]] : '#E8E9EB');
   if (map.getLayer('arbres')) map.setLayoutProperty('arbres', 'visibility', trees && !flat ? 'visible' : 'none');
-  for (const id of ['bldg', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || (id === 'decor-n' && !nt) || (id === 'decor-g' && nt) ? 'none' : 'visible');
+  if (map.getLayer('bldg')) map.setLayoutProperty('bldg', 'visibility', 'none');   // remplacés par nos silhouettes (plus bas)
+  for (const id of ['sil', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', flat || (id === 'decor-n' && !nt) || (id === 'decor-g' && nt) ? 'none' : 'visible');
   applyFog();
 };
 const night = () => ['night', 'dusk'].includes(map.getConfigProperty ? map.getConfigProperty('basemap', 'lightPreset') : '');
@@ -804,7 +814,8 @@ function setup() {
     { model: 'decor-gare-dalifort', ll: [-17.418998, 14.734248], r: 525 },
   ];
   const LOADED = [];   // zones dont les modèles sont chargés (les seules où l'on masque les bâtiments Mapbox)
-  const decorData = () => ({ type: 'FeatureCollection', features: LOADED.map((d) => ({ type: 'Feature', properties: { model: d.model, full: d.light !== true }, geometry: { type: 'Point', coordinates: d.ll } })) });
+  let silFilter = () => {};   // défini plus bas : retire les silhouettes là où les modèles 3D sont chargés
+  const decorData = () => (silFilter(), { type: 'FeatureCollection', features: LOADED.map((d) => ({ type: 'Feature', properties: { model: d.model, full: d.light !== true }, geometry: { type: 'Point', coordinates: d.ll } })) });
   const loadZone = (d) => {
     if (LOADED.includes(d)) return;
     const f = 'decor/' + d.model.replace('decor-', '');
@@ -913,20 +924,46 @@ function setup() {
   const ZONES_DONE = DECOR.map((d) => ({ lon: d.ll[0], lat: d.ll[1], r: d.r }));
   let REGION = null; const TILES = new Map();   // clé → { d, lvl: 'light' | 'full' (modèles en place), job: niveau en cours de fabrication, urls }
   cachedFetch(modelUrl('region/index.json') + '?v=2').then((r) => r.json()).then((j) => { REGION = j; nearTiles(); }).catch(() => {});
+  // Silhouettes : de haut, chaque bâtiment de la région est une simple boîte à sa hauteur et à sa couleur
+  // (calculées comme pour le modèle 3D), sur un large rayon. Elles cèdent la place aux modèles 3D carreau par carreau,
+  // si bien que la ville a du relief dès la vue d'ensemble et se précise en descendant, sans bloc qui surgit.
+  const SIL = new Map();   // clé → { ll, f: entités | null, job }
+  const mix = (h, k) => { const a = parseInt(h.slice(1), 16), b = 0xAAA398; const ch = (s) => Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k); return `rgb(${ch(16)},${ch(8)},${ch(0)})`; };
+  map.addSource('sil', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, buffer: 8, tolerance: 0.8 });
+  map.addLayer({ id: 'sil', type: 'fill-extrusion', source: 'sil', slot: 'middle', minzoom: 11.8,
+    paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-ambient-occlusion-intensity': 0.25,
+      'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 11.8, 0, 12.5, 1] } });
+  let silT = null;
+  const silData = () => { clearTimeout(silT); silT = setTimeout(() => {
+    const features = [];
+    for (const [key, t] of SIL) if (t.f) for (const [r, h, c, z] of t.f) {
+      const ring = []; for (let i = 0; i < r.length; i += 2) ring.push([r[i], r[i + 1]]); ring.push(ring[0]);
+      features.push({ type: 'Feature', properties: { k: key, z, h, c: mix(c, 0.55) }, geometry: { type: 'Polygon', coordinates: [ring] } });
+    }
+    map.getSource('sil').setData({ type: 'FeatureCollection', features });
+  }, 400); };
+  silFilter = () => {
+    if (!map.getLayer('sil')) return;
+    const keys = [], zones = [];
+    for (const d of LOADED) { if (d.model.startsWith('decor-t')) keys.push(d.model.slice(7)); else { const i = DECOR.indexOf(d); if (i >= 0) zones.push(i + 1); } }
+    map.setFilter('sil', ['all', ['!', ['in', ['get', 'k'], ['literal', keys]]], ['!', ['in', ['get', 'z'], ['literal', zones]]]]);
+  };
   let worker = null;
   try { worker = new Worker(URL.createObjectURL(new Blob([document.getElementById('gen-src').textContent], { type: 'text/javascript' }))); } catch (_) {}
   const queue = []; let busy = false;   // [clé, niveau]
   const pump = () => {
     if (busy || !queue.length || !worker) return;
-    const [key, lvl] = queue.shift(), t = TILES.get(key);
+    const [key, lvl] = queue.shift(), t = lvl === 'sil' ? SIL.get(key) : TILES.get(key);
     if (!t || t.job !== lvl) { pump(); return; }
     busy = true;
-    worker.postMessage({ key, lvl, url: new URL(modelUrl('region/' + key + '.geojson.gz') + '?v=2', location.href).href, o: { lat0: t.d.ll[1], lon0: t.d.ll[0], name: 't' + key, light: lvl === 'light', lines: GENO.lines, holes: GENO.holes, done: ZONES_DONE } });
+    const ll = lvl === 'sil' ? t.ll : t.d.ll;
+    worker.postMessage({ key, lvl, url: new URL(modelUrl('region/' + key + '.geojson.gz') + '?v=2', location.href).href, o: { lat0: ll[1], lon0: ll[0], name: 't' + key, light: lvl === 'light', sil: lvl === 'sil', lines: GENO.lines, holes: GENO.holes, done: ZONES_DONE } });
   };
   const dropModels = (t) => { const u = t.urls; t.urls = null; if (!u) return; setTimeout(() => { for (const k of Object.keys(u)) { if (t.urls && t.urls[k]) continue; try { map.removeModel(t.d.model + k); } catch (_) {} URL.revokeObjectURL(u[k]); } }, 400); };
   if (worker) worker.onmessage = (e) => {
     busy = false; const { key, files, error } = e.data, t = TILES.get(key);
-    if (error) console.log('[carreau]', key, error);
+    if (error) { console.log('[carreau]', key, error); const st = SIL.get(key); if (e.data.lvl === 'sil' && st) st.job = null; }
+    else if (e.data.lvl === 'sil') { const st = SIL.get(key); if (st && st.job === 'sil') { st.f = e.data.sil; st.job = null; silData(); } }
     else if (t && t.job === e.data.lvl) {
       const old = t.urls; t.urls = {};
       for (const [k, b] of Object.entries(files)) {
@@ -964,6 +1001,20 @@ function setup() {
         if (d < RL) want.set(key, { d, ll: [lon, lat], lvl: d < RF ? 'full' : 'light' });
       }
     }
+    // Silhouettes : dès la vue d'ensemble, sur 3,5 km (2 km en mode économie), gardées jusqu'à 4,5 km.
+    const RS = (z >= 11.8 ? 3500 : 0) * (disp.eco ? 0.57 : 1);
+    if (RS && !flat) {
+      const ci = Math.floor((c.lng - REGION.lon0) / S), cj = Math.floor((c.lat - REGION.lat0) / S), n = Math.ceil(RS / (S * ky)) + 1;
+      for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) {
+        const key = i + '_' + j; if (!REGION.tiles[key] || SIL.has(key)) continue;
+        const lon = REGION.lon0 + (i + 0.5) * S, lat = REGION.lat0 + (j + 0.5) * S;
+        if (Math.hypot((lon - c.lng) * kx, (lat - c.lat) * ky) > RS) continue;
+        SIL.set(key, { ll: [lon, lat], f: null, job: 'sil' }); queue.push([key, 'sil']);
+      }
+    }
+    let gone = false;
+    for (const [key, t] of [...SIL]) if (Math.hypot((t.ll[0] - c.lng) * kx, (t.ll[1] - c.lat) * ky) > 4500 || z < 11.3) { SIL.delete(key); gone = gone || !!t.f; }
+    if (gone) silData();
     for (const [key, t] of [...TILES]) {   // un peu de marge avant de jeter un carreau
       const d = Math.hypot((t.d.ll[0] - c.lng) * kx, (t.d.ll[1] - c.lat) * ky);
       if (!want.has(key) && (d > 2600 || z < 13)) unloadTile(key);
@@ -975,7 +1026,8 @@ function setup() {
       if (t.lvl !== goal && t.job !== goal) { t.job = goal; queue.push([key, goal]); }
     }
     const dist = (k) => want.get(k)?.d ?? 1e9;
-    queue.sort((a, b) => (a[1] === 'full' ? 0 : 1) - (b[1] === 'full' ? 0 : 1) || dist(a[0]) - dist(b[0]));
+    const rank = { full: 0, light: 1, sil: 2 }, sd = (k) => { const t = SIL.get(k); return t ? Math.hypot((t.ll[0] - c.lng) * kx, (t.ll[1] - c.lat) * ky) : 1e9; };
+    queue.sort((a, b) => rank[a[1]] - rank[b[1]] || (a[1] === 'sil' ? sd(a[0]) - sd(b[0]) : dist(a[0]) - dist(b[0])));
     pump();
   };
   map.on('moveend', nearTiles);
