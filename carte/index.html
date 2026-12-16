@@ -1023,6 +1023,143 @@ function setup() {
     layout: { 'text-field': ['get', 'name'], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.5, 11, 17, 13.5], 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-max-width': 9 },
     paint: { 'text-color': '#3A3F47', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4, 'text-emissive-strength': 1 } });
   GENO.holes.push(...MONUMENTS.map((mo) => ({ lon: mo.ll[0], lat: mo.ll[1], r: mo.r })));
+  // ---------- Trafic des rues : cars rapides, Ndiaga Ndiaye, taxis, clandos, mobylettes, tricycles ----------
+  // Modèles Sketchfab (CC BY 4.0, auteurs dans Mon espace), préparés par scripts/trafic/vehicules.py.
+  // Seulement de près, comme dans la rue : 6 à 10 véhicules à l'écran, sur les vraies rues, à droite de la chaussée,
+  // sens uniques respectés. Chaque véhicule a un numéro jamais réutilisé dans la journée.
+  // Banlieue (à l'est de -17,42) : plus de clandos et de tricycles, moins de taxis jaunes.
+  const VEH = {
+    'car-rapide-1': { w: 6, big: true, v: 0.9 }, 'car-rapide-2': { w: 6, big: true, v: 0.9 }, 'car-rapide-3': { w: 4, big: true, v: 0.85 },
+    ndiaga: { w: 8, big: true, v: 0.9, ban: 1.4 }, taxi: { w: 26, v: 1.05, ban: 0.6 }, clando: { w: 8, v: 1, ban: 2.2 },
+    mobylette: { w: 9, v: 0.8, two: true }, tricycle: { w: 2, v: 0.6, ban: 5, two: true },
+  };
+  for (const k of Object.keys(VEH)) addModelCached('veh-' + k, modelUrl('veh-' + k + '.glb') + '?v=1');
+  map.addSource('trafic', { type: 'geojson', data: empty });
+  map.addLayer({ id: 'trafic', type: 'model', source: 'trafic', slot: 'middle', minzoom: 15.2, layout: { 'model-id': ['get', 'model'] },
+    paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-opacity': ['interpolate', ['linear'], ['zoom'], 15.2, 0, 15.9, 1], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
+  const SPEED = { trunk: 12, primary: 10.5, secondary: 9, tertiary: 7, street: 5 };
+  const ORG = { lon: 0, lat: 0, kx: 1 }, KY = 110574;
+  let ROADS = [];
+  const loadRoads = () => {
+    const c = map.getCenter(); ORG.lon = c.lng; ORG.lat = c.lat; ORG.kx = 111320 * Math.cos((c.lat * Math.PI) / 180);
+    const fs = map.querySourceFeatures('st8', { sourceLayer: 'road', filter: ['match', ['get', 'class'], Object.keys(SPEED), true, false] });
+    const seen = new Set(); ROADS = [];
+    for (const f of fs) {
+      if (f.properties.structure === 'tunnel') continue;
+      const g = f.geometry, lines = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+      for (const ln of lines) {
+        if (ln.length < 2) continue;
+        const P = ln.map(([lo, la]) => [(lo - ORG.lon) * ORG.kx, (la - ORG.lat) * KY]);
+        const key = P[0].map(Math.round).join() + '|' + P[P.length - 1].map(Math.round).join();
+        if (seen.has(key)) continue; seen.add(key);   // le même tronçon vu dans deux tuiles
+        const C = [0]; for (let i = 1; i < P.length; i++) C.push(C[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+        const L = C[C.length - 1]; if (L < 6) continue;
+        const cls = f.properties.class;
+        ROADS.push({ P, C, L, cls, one: f.properties.oneway === 'true', big: cls === 'trunk' || cls === 'primary' || cls === 'secondary' });
+      }
+    }
+  };
+  const along = (r, s) => {   // point et direction à la distance s le long du tronçon
+    s = Math.max(0, Math.min(r.L, s)); let i = 1; while (i < r.C.length - 1 && r.C[i] < s) i++;
+    const a = r.P[i - 1], b = r.P[i], d = r.C[i] - r.C[i - 1] || 1, t = (s - r.C[i - 1]) / d;
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (b[0] - a[0]) / d, (b[1] - a[1]) / d];
+  };
+  const CARS = []; const DAY = new Date().toDateString(); let vid = 0;
+  try { const st = JSON.parse(localStorage.getItem('shapshap-trafic') || '{}'); if (st.day === DAY) vid = st.n || 0; } catch (_) {}
+  const nextId = () => { vid++; try { localStorage.setItem('shapshap-trafic', JSON.stringify({ day: DAY, n: vid })); } catch (_) {} return vid; };
+  const pickType = (big, x) => {
+    const ban = ORG.lon + x / ORG.kx > -17.42, ws = Object.entries(VEH).filter(([, v]) => big || !v.big).map(([k, v]) => [k, v.w * (ban ? v.ban || 1 : 1)]);
+    let t = Math.random() * ws.reduce((a, [, w]) => a + w, 0); for (const [k, w] of ws) if ((t -= w) <= 0) return k; return 'taxi';
+  };
+  // visible = à l'écran, hors de l'horizon (en vue inclinée, le haut de l'écran couvre des kilomètres)
+  const inView = (x, n) => { const c = map.getCanvas(), W = c.clientWidth, H = c.clientHeight, q = map.project([ORG.lon + x / ORG.kx, ORG.lat + n / KY]); return q.x > -20 && q.x < W + 20 && q.y > H * 0.18 && q.y < H + 20; };
+  // rayon de la vue en mètres (du centre au coin de l'écran) : la densité du trafic suit ce qu'on voit
+  // zone regardée : autour du point au sol vers le bas du centre de l'écran, rayon jusqu'aux coins du bas
+  const focus = () => {
+    const c = map.getCanvas(), W = c.clientWidth, H = c.clientHeight, f = map.unproject([W / 2, H * 0.62]), e = map.unproject([0, H]);
+    return { x: (f.lng - ORG.lon) * ORG.kx, n: (f.lat - ORG.lat) * KY, R: Math.max(60, Math.hypot((e.lng - f.lng) * ORG.kx, (e.lat - f.lat) * KY) * 1.15) };
+  };
+  const viewR = () => focus().R;
+  const spawn = (first) => {
+    if (!ROADS.length) return;
+    const { R, x: cx, n: cn } = focus();
+    const near = ROADS.filter((r) => r.P.some((p) => Math.hypot(p[0] - cx, p[1] - cn) < R * 1.4));
+    if (!near.length) return;
+    const tot = near.reduce((a, r) => a + r.L * (r.big ? 2.5 : 1), 0);
+    for (let tries = 0; tries < 16; tries++) {
+      let t = Math.random() * tot, r = near[0]; for (const q of near) { if ((t -= q.L * (q.big ? 2.5 : 1)) <= 0) { r = q; break; } }
+      const s = Math.random() * r.L, [x, n, dx, dy] = along(r, s), d = Math.hypot(x - cx, n - cn);
+      if (d > R * 1.4) continue;
+      if (!first && d < R * 0.85 && inView(x, n)) continue;   // on fait entrer les véhicules par les bords, pas au milieu de l'écran
+      if (CARS.some((c) => Math.hypot(c.x - x, c.n - n) < 15)) continue;
+      const type = pickType(r.big, x);
+      const dir = r.one || Math.random() < 0.5 ? 1 : -1, rot = (Math.atan2(dx * dir, dy * dir) * 180) / Math.PI;
+      CARS.push({ id: nextId(), type, r, s, dir, v: 0, x, n, rot, two: !!VEH[type].two });
+      return;
+    }
+  };
+  // au bout d'un tronçon : on continue sur un tronçon qui part d'un point proche, plutôt tout droit
+  const handoff = (c) => {
+    const [x, n, dx, dy] = along(c.r, c.dir > 0 ? c.r.L : 0), hx = dx * c.dir, hy = dy * c.dir;
+    let best = null, bs = -Infinity;
+    for (const r of ROADS) {
+      if (r === c.r) continue;
+      for (const end of [0, 1]) {
+        const p = end ? r.P[r.P.length - 1] : r.P[0], d = Math.hypot(p[0] - x, p[1] - n);
+        if (d > 12) continue;
+        const dir = end ? -1 : 1; if (r.one && dir < 0) continue;
+        const [, , ex, ey] = along(r, end ? r.L : 0), ax = ex * dir, ay = ey * dir;
+        const score = ax * hx + ay * hy - d * 0.05 + Math.random() * 0.6;   // un peu de hasard : on ne prend pas toujours la même rue
+        if (score > bs && score > -0.6) { bs = score; best = { r, s: end ? r.L : 0, dir }; }
+      }
+    }
+    if (!best) return false;
+    c.r = best.r; c.s = best.s; c.dir = best.dir; return true;
+  };
+  let tLast = 0, tRoads = 0;
+  const trafficTick = (now) => {
+    requestAnimationFrame(trafficTick);
+    if (now - tLast < 33) return;   // 30 images par seconde suffisent pour des véhicules de rue
+    const dt = Math.min(0.2, (now - tLast) / 1000); tLast = now;
+    const z = map.getZoom(), src = map.getSource('trafic');
+    if (!src) return;
+    if (z < 15 || flat) { if (CARS.length) { CARS.length = 0; src.setData(empty); } return; }
+    if (!ROADS.length || now - tRoads > 4000) {
+      const o = { lon: ORG.lon, lat: ORG.lat, kx: ORG.kx }; loadRoads(); tRoads = now;
+      for (const c of CARS) {   // changement d'origine : on recale chaque véhicule sur le nouveau réseau
+        const lon = o.lon + c.x / o.kx, lat = o.lat + c.n / KY, x = (lon - ORG.lon) * ORG.kx, n = (lat - ORG.lat) * KY;
+        let best = null, bd = 6;
+        for (const r of ROADS) for (let i = 0; i < r.P.length; i++) { const d = Math.hypot(r.P[i][0] - x, r.P[i][1] - n); if (d < bd) { bd = d; best = { r, s: r.C[i] }; } }
+        if (best) { c.r = best.r; c.s = best.s; if (c.r.one) c.dir = 1; } else c.dead = true;
+      }
+    }
+    const want = Math.round((z >= 16.3 ? 10 : 7) * (disp.eco ? 0.5 : 1)), { R: vR, x: vcx, n: vcn } = focus();
+    const visible = CARS.filter((c) => !c.dead && inView(c.x, c.n)).length;
+    if (CARS.length < want * 2 && visible < want) spawn(visible < want / 2);
+    const feats = [];
+    for (const c of CARS) {
+      if (c.dead) continue;
+      const top = SPEED[c.r.cls] * VEH[c.type].v;
+      // garder ses distances avec le véhicule de devant (même tronçon, même sens)
+      let gap = Infinity; for (const o2 of CARS) if (o2 !== c && o2.r === c.r && o2.dir === c.dir) { const d = (o2.s - c.s) * c.dir; if (d > 0 && d < gap) gap = d; }
+      const target = gap < 7 ? 0 : gap < 16 ? top * (gap - 7) / 9 : top;
+      c.v += (target - c.v) * Math.min(1, dt * (target < c.v ? 4 : 1.2));
+      c.s += c.v * dt * c.dir;
+      if (c.s < 0 || c.s > c.r.L) { if (!handoff(c)) { c.dead = true; continue; } }
+      const [x, n, dx, dy] = along(c.r, c.s), hx = dx * c.dir, hy = dy * c.dir;
+      // à droite de la chaussée (les deux-roues encore plus près du trottoir) ; au milieu sur les sens uniques
+      const off = c.r.one ? (c.two ? 1.6 : 0.6) : (c.r.big ? 2.6 : 1.6) + (c.two ? 1.0 : 0);
+      c.x = x + hy * off; c.n = n - hx * off;
+      const brg = (Math.atan2(hx, hy) * 180) / Math.PI;
+      c.rot = c.rot + (((brg - c.rot + 540) % 360) - 180) * Math.min(1, dt * 6);   // virages en douceur
+      if (Math.hypot(c.x - vcx, c.n - vcn) > vR * 1.9) { c.dead = true; continue; }   // trop loin de ce qu'on regarde
+      feats.push({ type: 'Feature', properties: { model: 'veh-' + c.type, rot: c.rot + ROT_OFF }, geometry: { type: 'Point', coordinates: [ORG.lon + c.x / ORG.kx, ORG.lat + c.n / KY] } });
+    }
+    for (let i = CARS.length - 1; i >= 0; i--) if (CARS[i].dead) CARS.splice(i, 1);
+    src.setData({ type: 'FeatureCollection', features: feats });
+  };
+  map.on('moveend', () => { tRoads = 0; });
+  requestAnimationFrame(trafficTick);
   // Noms des rues redessinés par nous, posés au sol sous les véhicules : un bus ou un train qui passe dessus les cache
   // (ceux du fond de carte Mapbox s'affichent par-dessus tout). Même données (Mapbox Streets).
   try { map.setConfigProperty('basemap', 'showRoadLabels', false); } catch (_) {}
