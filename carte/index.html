@@ -618,7 +618,7 @@ function carsOf(t, S = t.S || 1) {
     const p = posAt(t, S * (len / 2 - (off + m / 2) / 1000));
     f.push({ type: 'Feature', properties: { key: t.key, model, sc, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
     // À quai : les portes s'ouvrent puis se referment (8 étapes, superposées à la caisse).
-    if (t.doors > 0 && S < 1.5) f.push({ type: 'Feature', properties: { key: t.key, model: 'portes-' + (model === 'ter-tail' ? 'ter-head' : model) + '-' + t.doors, sc, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
+    if (t.doors > 0) f.push({ type: 'Feature', properties: { key: t.key, model: 'portes-' + (model === 'ter-tail' ? 'ter-head' : model) + '-' + t.doors, sc, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
     off += m;
   }
   return f;
@@ -836,7 +836,7 @@ map.on('style.load', () => { if (assetsIn) setup(); else onAssets = setup; });
 // Mise en place de la carte (une fois le style chargé et, dans l'appli, les modèles 3D reçus).
 function setup() {
   map.addModel('ter-tail', ASSETS['ter-tail.glb'] || modelUrl('ter-head.glb') + '?queue'); map.addModel('ter-tail-n', modelUrl('ter-tail-n.glb'));
-  for (const c of ['ter-head', 'ter-mid', 'bus-avant', 'bus-arriere']) for (let k = 1; k <= 8; k++) addModelCached(`portes-${c}-${k}`, modelUrl(`portes-${c}-${k}.glb`) + '?v=2');
+  for (const c of ['ter-head', 'ter-mid', 'bus-avant', 'bus-arriere']) for (let k = 1; k <= 8; k++) addModelCached(`portes-${c}-${k}`, modelUrl(`portes-${c}-${k}.glb`) + '?v=3');
   for (const id of ['bus-avant', 'bus-arriere', 'bus-avant-n', 'bus-arriere-n', 'ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, modelUrl(id + '.glb'));
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   // Décor généré (essai) : bâtiments autour de la gare de Dakar, avec fenêtres ; de nuit, une partie s'allume.
