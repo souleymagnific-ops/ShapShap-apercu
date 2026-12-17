@@ -607,6 +607,27 @@ function doorsOf(t, wall) {
   const f = ease(Math.max(0, Math.min(1, o, c)));
   return Math.round(f * 8);
 }
+// Côté du quai, par rapport au sens de marche. TER : quais latéraux, toujours à droite du sens de marche (chaque train
+// roule sur la voie de son côté). BRT : côté du quai le plus proche (stations au milieu de la chaussée ou sur le côté).
+// Sur la caisse, le flanc +z du modèle est à droite du sens de marche ; une caisse retournée (queue) inverse.
+let BRT_QUAIS = [];
+function quaiSide(t) {
+  if (lidOf(t) !== 'BRT') return 'R';
+  if (t.qk === t.km && t.qs) return t.qs;
+  const p = posAt(t, 0), r = (p.brg * Math.PI) / 180, kx = 111320 * Math.cos((p.ll[1] * Math.PI) / 180);
+  let best = null, bd = 40;
+  for (const [lon, lat] of BRT_QUAIS) {
+    const dx = (lon - p.ll[0]) * kx, dy = (lat - p.ll[1]) * 110574, d = Math.hypot(dx, dy);
+    if (d < bd) { bd = d; best = dx * Math.cos(r) - dy * Math.sin(r) > 0 ? 'R' : 'L'; }
+  }
+  t.qk = t.km; t.qs = best || 'RL';
+  return t.qs;
+}
+function flancs(t, turn) {
+  const q = quaiSide(t), flip = turn === 180;
+  return [...q].map((sd) => ((sd === 'R') !== flip ? 'zp' : 'zn'));
+}
+let DOOR_K = 1;
 function carsOf(t, S = t.S || 1) {
   // En hauteur, la rame grossit beaucoup moins : grande et haute, elle semblerait déborder de sa voie en vue inclinée
   // (le toit se projette à côté des rails).
@@ -617,8 +638,9 @@ function carsOf(t, S = t.S || 1) {
   for (const [m, model, turn] of sp.parts) {
     const p = posAt(t, S * (len / 2 - (off + m / 2) / 1000));
     f.push({ type: 'Feature', properties: { key: t.key, model, sc, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
-    // À quai : les portes s'ouvrent puis se referment (8 étapes, superposées à la caisse).
-    if (t.doors > 0) f.push({ type: 'Feature', properties: { key: t.key, model: 'portes-' + (model === 'ter-tail' ? 'ter-head' : model) + '-' + t.doors, sc, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
+    // À quai : les portes s'ouvrent puis se referment (8 étapes, superposées à la caisse), côté quai seulement.
+    // Elles sont un peu décollées de la caisse de loin (sinon la caisse les recouvre quand on dézoome).
+    if (t.doors > 0) for (const fl of flancs(t, turn)) f.push({ type: 'Feature', properties: { key: t.key, model: 'portes-' + (model === 'ter-tail' ? 'ter-head' : model) + '-' + t.doors + '-' + fl, sc: [sc[0], sc[1] * DOOR_K, sc[2]], rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
     off += m;
   }
   return f;
@@ -652,6 +674,7 @@ function drawTrains() {
   const f = [], seg = [], z = map.getZoom(), mpp = (78271.517 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / 2 ** z;
   for (const t of trains.values()) if (!t.hidden) {
     t.S = scaleOf(t, mpp); t.doors = doorsOf(t, Date.now());
+    DOOR_K = 1 + Math.min(0.2, 0.025 * Math.pow(2, Math.max(0, 17.5 - z)));
     f.push(...carsOf(t));
     // Un point au milieu de la rame pour la vue de loin (fondu avec la maquette 3D quand on zoome).
     f.push({ type: 'Feature', properties: { key: t.key, model: 'point', next: t.next || '', lid: lidOf(t) }, geometry: { type: 'Point', coordinates: posAt(t, 0).ll } });
@@ -715,6 +738,8 @@ function onMessage(m) {
     GENO.lines = [[m.shape.map(([la, lo]) => [lo, la]), 9], ...['out', 'back'].filter((d) => m.brt?.lanes?.[d]).map((d) => [m.brt.lanes[d].shape.map(([la, lo]) => [lo, la]), 5])];
     GENO.holes.push(...m.stations.map((st) => ({ lon: st.lng, lat: st.lat, r: 60 }))); GENO.ready = true; nearTiles();
     if (m.brt) {
+      // quais du BRT : centre de chaque quai, pour ouvrir les portes du bon côté
+      BRT_QUAIS = (m.brt.platforms || []).map((pl) => [pl.reduce((a, q) => a + q[1], 0) / pl.length, pl.reduce((a, q) => a + q[0], 0) / pl.length]);
       LN.BRT = measure(m.brt.shape); LN.BRT.gap = 1.8;
       // Voies réelles de chaque sens, avec pour chaque station : km de la ligne → km sur la voie.
       for (const d of ['out', 'back']) {
@@ -836,7 +861,7 @@ map.on('style.load', () => { if (assetsIn) setup(); else onAssets = setup; });
 // Mise en place de la carte (une fois le style chargé et, dans l'appli, les modèles 3D reçus).
 function setup() {
   map.addModel('ter-tail', ASSETS['ter-tail.glb'] || modelUrl('ter-head.glb') + '?queue'); map.addModel('ter-tail-n', modelUrl('ter-tail-n.glb'));
-  for (const c of ['ter-head', 'ter-mid', 'bus-avant', 'bus-arriere']) for (let k = 1; k <= 8; k++) addModelCached(`portes-${c}-${k}`, modelUrl(`portes-${c}-${k}.glb`) + '?v=3');
+  for (const c of ['ter-head', 'ter-mid', 'bus-avant', 'bus-arriere']) for (let k = 1; k <= 8; k++) for (const fl of ['zp', 'zn']) addModelCached(`portes-${c}-${k}-${fl}`, modelUrl(`portes-${c}-${k}-${fl}.glb`) + '?v=4');
   for (const id of ['bus-avant', 'bus-arriere', 'bus-avant-n', 'bus-arriere-n', 'ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, modelUrl(id + '.glb'));
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   // Décor généré (essai) : bâtiments autour de la gare de Dakar, avec fenêtres ; de nuit, une partie s'allume.
