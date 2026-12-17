@@ -589,6 +589,20 @@ const sideOf = (t) => specOf(t).side(t.dir === 'out' ? 1 : -1);
 // (44 px pour un bus), au lieu d'un dessin ; elle reprend sa taille réelle en zoomant. Les voitures restent
 // collées les unes aux autres : leur écart grandit avec elles.
 const scaleOf = (t, mpp) => Math.min(40, Math.max(1, ((lidOf(t) === 'BRT' ? 44 : 60) * mpp) / lenOf(t)));
+// Ouverture des portes (0 à 4) d'après le parcours prévu : arrêt d'au moins 10 s, les portes s'ouvrent 1 s après
+// l'arrêt (en 1,5 s) et se referment 2 s avant le départ.
+function doorsOf(t, wall) {
+  const p = t.plan; if (!p || !p.km || !p.km.length) return 0;
+  const n = p.km.length, x = (wall - p.t0) / p.step, i = Math.max(0, Math.min(n - 2, Math.floor(x)));
+  const still = (j) => j >= 0 && j + 1 < n && p.km[j] != null && p.km[j + 1] != null && Math.abs(p.km[j + 1] - p.km[j]) < 0.002;
+  if (!still(i)) return 0;
+  let a = i; while (still(a - 1)) a--;
+  let b = i; while (still(b + 1)) b++;
+  const t0 = a === 0 ? -Infinity : p.t0 + a * p.step, t1 = b + 2 >= n ? Infinity : p.t0 + (b + 1) * p.step;
+  if (t1 - t0 < 10000) return 0;
+  const f = Math.min((wall - t0 - 1000) / 1500, (t1 - wall - 2000) / 1500);
+  return Math.max(0, Math.min(4, Math.round(f * 4)));
+}
 function carsOf(t, S = t.S || 1) {
   // En hauteur, la rame grossit beaucoup moins : grande et haute, elle semblerait déborder de sa voie en vue inclinée
   // (le toit se projette à côté des rails).
@@ -599,6 +613,8 @@ function carsOf(t, S = t.S || 1) {
   for (const [m, model, turn] of sp.parts) {
     const p = posAt(t, S * (len / 2 - (off + m / 2) / 1000));
     f.push({ type: 'Feature', properties: { key: t.key, model, sc, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
+    // À quai : les portes s'ouvrent puis se referment (4 étapes, superposées à la caisse).
+    if (t.doors > 0 && S < 1.5) f.push({ type: 'Feature', properties: { key: t.key, model: 'portes-' + (model === 'ter-tail' ? 'ter-head' : model) + '-' + t.doors, sc, rot: p.brg + ROT_OFF + (turn || 0) }, geometry: { type: 'Point', coordinates: p.ll } });
     off += m;
   }
   return f;
@@ -631,7 +647,7 @@ function drawTrains() {
   if (!line || !map.getSource('trains')) return;
   const f = [], seg = [], z = map.getZoom(), mpp = (78271.517 * Math.cos((map.getCenter().lat * Math.PI) / 180)) / 2 ** z;
   for (const t of trains.values()) if (!t.hidden) {
-    t.S = scaleOf(t, mpp);
+    t.S = scaleOf(t, mpp); t.doors = doorsOf(t, Date.now());
     f.push(...carsOf(t));
     // Un point au milieu de la rame pour la vue de loin (fondu avec la maquette 3D quand on zoome).
     f.push({ type: 'Feature', properties: { key: t.key, model: 'point', next: t.next || '', lid: lidOf(t) }, geometry: { type: 'Point', coordinates: posAt(t, 0).ll } });
@@ -816,6 +832,7 @@ map.on('style.load', () => { if (assetsIn) setup(); else onAssets = setup; });
 // Mise en place de la carte (une fois le style chargé et, dans l'appli, les modèles 3D reçus).
 function setup() {
   map.addModel('ter-tail', ASSETS['ter-tail.glb'] || modelUrl('ter-head.glb') + '?queue'); map.addModel('ter-tail-n', modelUrl('ter-tail-n.glb'));
+  for (const c of ['ter-head', 'ter-mid', 'bus-avant', 'bus-arriere']) for (const k of [1, 2, 3, 4]) addModelCached(`portes-${c}-${k}`, modelUrl(`portes-${c}-${k}.glb`) + '?v=1');
   for (const id of ['bus-avant', 'bus-arriere', 'bus-avant-n', 'bus-arriere-n', 'ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt', 'ter-st-pole']) map.addModel(id, modelUrl(id + '.glb'));
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   // Décor généré (essai) : bâtiments autour de la gare de Dakar, avec fenêtres ; de nuit, une partie s'allume.
@@ -1264,7 +1281,7 @@ function setup() {
   map.addLayer({ id: 'trains-haut', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, maxzoom: 15.5, filter: ['match', ['get', 'model'], ['point', 'beam'], false, true], layout: { 'model-id': ['get', 'model'] }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 10.5, 0, 11.2, 1], 'model-scale': ['array', 'number', 3, ['get', 'sc']], 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'trains', type: 'model', source: 'trains', slot: 'top', minzoom: 15.5, filter: ['match', ['get', 'model'], ['point', 'beam'], false, true], layout: { 'model-id': ['get', 'model'] }, paint: { 'model-scale': ['array', 'number', 3, ['get', 'sc']], 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'trains-beam', type: 'circle', source: 'trains', slot: 'top', minzoom: 15, filter: ['==', ['get', 'model'], 'beam'], layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'circle-color': '#FFF2D6', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.55], 'circle-blur': 0.85, 'circle-pitch-alignment': 'map', 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 15, 4, 17, 15, 19, 60], 'circle-emissive-strength': 1 } });
-  map.addLayer({ id: 'trains-n', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, filter: ['match', ['get', 'model'], ['point', 'beam'], false, true], layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
+  map.addLayer({ id: 'trains-n', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, filter: ['all', ['match', ['get', 'model'], ['point', 'beam'], false, true], ['!', ['in', 'portes-', ['get', 'model']]]], layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
   // Transition douce : le point reste jusqu'à ce que la rame soit lisible sur un téléphone (zoom ~16,5), puis s'efface pendant qu'elle apparaît.
   map.addLayer({ id: 'trains-loin', type: 'line', source: 'trains-seg', slot: 'top', maxzoom: 16.9, filter: ['==', ['get', 'k'], 'cadre'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 11, 14, 13, 16, 15], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 1, 16.8, 0], 'line-emissive-strength': 1 } });
   map.addLayer({ id: 'trains-voit', type: 'line', source: 'trains-seg', slot: 'top', maxzoom: 16.9, filter: ['!=', ['get', 'k'], 'cadre'], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'lid'], 'BRT', ['match', ['get', 'k'], 'tete', '#06603A', BRT_COL], ['match', ['get', 'k'], 'tete', '#14298F', BRAND]], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7.5, 14, 9, 16, 10.5], 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 1, 16.8, 0], 'line-emissive-strength': 1 } });
