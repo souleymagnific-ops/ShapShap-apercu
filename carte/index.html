@@ -500,12 +500,12 @@ const applyReal = () => {
   const real = disp.real, trees = real && !disp.eco, nt = night();
   try {
     if (!applyReal.def) applyReal.def = Object.fromEntries(Object.keys(SOBRE).map((k) => [k, map.getConfigProperty('basemap', k)]));
-    map.setConfigProperty('basemap', 'show3dTrees', !disp.eco && !real);
+    map.setConfigProperty('basemap', 'show3dTrees', false);   // pas d'arbres : la carte épurée
     map.setConfigProperty('basemap', 'show3dObjects', !flat);
     for (const k of Object.keys(SOBRE)) map.setConfigProperty('basemap', k, real ? SOBRE[k] : applyReal.def[k]);
   } catch (_) {}
   if (map.getLayer('bldg')) map.setPaintProperty('bldg', 'fill-extrusion-color', real ? ['to-color', ['at', ['%', ['to-number', ['id'], 0], REAL_WALLS.length], ['literal', REAL_WALLS]]] : '#E8E9EB');
-  if (map.getLayer('arbres')) map.setLayoutProperty('arbres', 'visibility', trees && !flat ? 'visible' : 'none');
+  if (map.getLayer('arbres')) map.setLayoutProperty('arbres', 'visibility', ARBRES_ON && trees && !flat ? 'visible' : 'none');
   if (map.getLayer('bldg')) map.setLayoutProperty('bldg', 'visibility', 'none');   // remplacés par nos silhouettes (plus bas)
   for (const id of ['sil', 'decor', 'decor-w', 'decor-d', 'decor-g', 'decor-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', !BATIMENTS_ON || flat || (id === 'decor-n' && !nt) || (id === 'decor-g' && nt) ? 'none' : 'visible');
   applyFog();
@@ -529,6 +529,8 @@ const GENO = { ready: false, lines: [], holes: [] };
 // Bâtiments 3D (décor des gares, carreaux de la région, silhouettes) : coupés pour l'instant, le téléphone chauffait trop.
 // Monuments, gares, quais, trains et bus restent. Remettre à true pour les retrouver.
 const BATIMENTS_ON = false;
+// Arbres (OpenStreetMap et Mapbox) : retirés, ils faisaient tache sur la carte épurée.
+const ARBRES_ON = false;
 let nearTiles = () => {};
 // Vues de suivi (zoom relatif au niveau ×1–×4, inclinaison, cap) : derrière le train, en cabine, de dessus, en hélicoptère.
 const VIEWS = { arriere: { dz: 0, pitch: 68, brg: 'train' }, cabine: { dz: 1.2, pitch: 78, brg: 'train', ahead: 0.045 }, dessus: { dz: -0.5, pitch: 0, brg: 'train' }, helico: { dz: -0.5, pitch: 62, brg: 'spin' } };
@@ -588,7 +590,9 @@ const sideOf = (t) => specOf(t).side(t.dir === 'out' ? 1 : -1);
 // collées les unes aux autres : leur écart grandit avec elles.
 const scaleOf = (t, mpp) => Math.min(40, Math.max(1, ((lidOf(t) === 'BRT' ? 44 : 60) * mpp) / lenOf(t)));
 function carsOf(t, S = t.S || 1) {
-  const f = [], sp = specOf(t), len = lenOf(t) / 1000, sc = [S, S, S];
+  // En hauteur, la rame grossit beaucoup moins : grande et haute, elle semblerait déborder de sa voie en vue inclinée
+  // (le toit se projette à côté des rails).
+  const f = [], sp = specOf(t), len = lenOf(t) / 1000, sc = [S, S, 1 + (S - 1) * 0.25];
   // La position du véhicule désigne son milieu : arrêté en gare, il est centré sur le quai.
   // Aux terminus, il reste entier sur la voie (garé entre les butoirs et le bout du quai).
   let off = 0;
@@ -861,12 +865,12 @@ function setup() {
   decorLayer('decor-g', '-g', { minzoom: NEAR, filter: ['get', 'full'], layout: { visibility: night() ? 'none' : 'visible' } });
   decorLayer('decor-n', '-n', { minzoom: NEAR, filter: ['get', 'full'], layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'model-emissive-strength': 1 } });
   // Arbres du mode réaliste (scripts/arbres-realiste.py) : neem, eucalyptus, baobab, palmier, aux emplacements d'OpenStreetMap.
-  for (const k of ['n', 'e', 'b', 'p']) addModelCached('arbre-' + k, ASSETS['arbre-' + k + '.glb'] || modelUrl('arbre-' + k + '.glb') + '?v=1');
+  if (ARBRES_ON) for (const k of ['n', 'e', 'b', 'p']) addModelCached('arbre-' + k, ASSETS['arbre-' + k + '.glb'] || modelUrl('arbre-' + k + '.glb') + '?v=1');
   map.addSource('arbres', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'arbres', type: 'model', source: 'arbres', slot: 'middle', minzoom: 14.5, layout: { 'model-id': ['concat', 'arbre-', ['get', 'k']], visibility: 'none' },
     paint: { 'model-scale': ['array', 'number', 3, ['get', 's']], 'model-rotation': ['array', 'number', 3, ['get', 'r']], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false,
       'model-opacity': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.2, 1] } });
-  cachedFetch(modelUrl('arbres.json') + '?v=1').then((r) => r.json()).then((list) => map.getSource('arbres').setData({ type: 'FeatureCollection',
+  if (ARBRES_ON) cachedFetch(modelUrl('arbres.json') + '?v=1').then((r) => r.json()).then((list) => map.getSource('arbres').setData({ type: 'FeatureCollection',
     features: list.map(([lon, lat, k, sc, rot]) => ({ type: 'Feature', properties: { k, s: [sc * 0.8, sc * 0.8, sc * 0.8], r: [0, 0, rot] }, geometry: { type: 'Point', coordinates: [lon, lat] } })) })).catch(() => {});
   applyReal();
   // Les bâtiments Mapbox dont le centre tombe dans une zone de décor sont masqués (repérés au fil du chargement des tuiles).
