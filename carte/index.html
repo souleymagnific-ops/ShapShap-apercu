@@ -447,7 +447,7 @@ const BRAND = '#2140D8', BRT_COL = '#0E9F5B', CAR_M = 18, ROT_OFF = -90, TRACK_G
 // Côté de circulation : TER sur sa voie (retour à 4,5 m à gauche) ; BRT dans son couloir, à droite de l'axe (1,8 m).
 const SPEC = {
   TER: { parts: [[CAR_M, 'ter-head'], [CAR_M, 'ter-mid'], [CAR_M, 'ter-mid'], [CAR_M, 'ter-tail', 180]], side: (s) => (s < 0 ? 1 : 0) },
-  // BRT : bus fait maison (scripts/brt/bus.py), choisi plutôt que le Solaris (scripts/brt/solaris.py), plus moderne et bien plus léger.
+  // BRT : bus fait maison (scripts/vehicules/brt.py), et TER (scripts/vehicules/ter.py) : coques lissées et peintes au centimètre.
   BRT: { parts: [[11.6, 'bus-avant'], [6.9, 'bus-arriere']], side: (s) => (s > 0 ? -1 : 1) },
 };
 const LN = {}; // lignes mesurées par identifiant (TER, BRT)
@@ -489,10 +489,18 @@ const REAL_WALLS = ['#F5F3EE', '#EDEBE5', '#E4D8C0', '#F1ECE2', '#E6E6E2', '#DCD
 // Fond sobre (façon Plans / IDF Mobilités) : thème estompé, sol à peine sablé, routes blanches, eau et parcs adoucis.
 // La couleur vive reste aux trains, bus, itinéraires et lieux choisis.
 const SOBRE = { theme: 'faded', colorLand: '#F1E8D8', colorGreenspace: '#DCE5C8', colorWater: '#BCD8E6', colorMotorways: '#FFFFFF', colorTrunks: '#FFFFFF', colorRoads: '#FFFFFF' };
+// Voile à l'horizon, à la couleur du ciel : clair le jour, chaud à l'aube, bleu nuit le soir (il restait blanc la nuit).
+const BRUME = {
+  day: { color: 'rgb(241, 236, 226)', 'high-color': 'rgb(206, 222, 236)' },
+  dawn: { color: 'rgb(246, 224, 206)', 'high-color': 'rgb(196, 206, 230)' },
+  dusk: { color: 'rgb(92, 84, 116)', 'high-color': 'rgb(58, 66, 112)', 'space-color': 'rgb(24, 28, 58)', 'star-intensity': 0.15 },
+  night: { color: 'rgb(36, 46, 76)', 'high-color': 'rgb(18, 26, 54)', 'space-color': 'rgb(8, 12, 28)', 'star-intensity': 0.35 },
+};
 const applyFog = () => {
   try {
-    if (dust) map.setFog({ color: 'rgb(232, 218, 190)', 'high-color': 'rgb(214, 196, 160)', 'horizon-blend': 0.25, range: [0.4, 5] });
-    else if (disp.real && !disp.eco) map.setFog({ color: 'rgb(241, 236, 226)', 'high-color': 'rgb(206, 222, 236)', 'horizon-blend': 0.12, range: [1, 9] });
+    const h = map.getConfigProperty('basemap', 'lightPreset');
+    if (dust) map.setFog({ color: h === 'night' ? 'rgb(58, 52, 48)' : h === 'dusk' ? 'rgb(120, 98, 82)' : 'rgb(232, 218, 190)', 'high-color': h === 'night' ? 'rgb(34, 32, 38)' : h === 'dusk' ? 'rgb(92, 78, 84)' : 'rgb(214, 196, 160)', 'horizon-blend': 0.25, range: [0.4, 5] });
+    else if (disp.real && !disp.eco) map.setFog({ ...(BRUME[h] || BRUME.day), 'horizon-blend': 0.12, range: [1, 9] });
     else map.setFog({});
   } catch (_) {}
 };
@@ -696,8 +704,6 @@ function drawTrains() {
     const c = Math.cos(((posAt(t, 0, t.mid).brg - turn) * Math.PI) / 180);
     f.push({ type: 'Feature', properties: { key: t.key, model: 'point', next: t.next || '', lid: lidOf(t) }, geometry: { type: 'Point', coordinates: posAt(t, ((t.len / 2) * c * Math.abs(c)) / 1000, t.mid, t.side).ll } });
     if (z < BASE_Z) seg.push(baseOf(t, mpp, lerpAt(SZ, SIZE[kindOf(t)].W, z) + 4));
-    // De nuit : la flaque de lumière des phares, juste devant la rame, sur sa voie.
-    if (lidOf(t) === 'TER' && z > 14.9) f.push({ type: 'Feature', properties: { key: t.key, model: 'beam' }, geometry: { type: 'Point', coordinates: posAt(t, (t.len / 2 + 10) / 1000, t.mid, t.side).ll } });
   }
   map.getSource('trains').setData({ type: 'FeatureCollection', features: f });
   if (map.getSource('trains-seg')) map.getSource('trains-seg').setData({ type: 'FeatureCollection', features: seg });
@@ -755,14 +761,21 @@ function tick() {
 // Lumière du jour, de l'aube, du crépuscule ou de la nuit. En mode automatique, elle suit l'heure de Dakar,
 // même si l'appli reste ouverte (vérifiée chaque minute).
 let ambMode = 'auto', ambNow = '';
+// À Dakar, les voies dessinées vont jusqu'aux heurtoirs (le tracé d'OpenStreetMap s'arrête quelques mètres avant).
+function jusquAuxHeurtoirs(C, debut, m = 5.6) {
+  const L = debut ? C : [...C].reverse(), kx = 111320 * Math.cos((L[0][1] * Math.PI) / 180), ky = 110574, dist = (p) => Math.hypot((L[0][0] - p[0]) * kx, (L[0][1] - p[1]) * ky);
+  const p = L.find((q) => dist(q) > 15) || L[L.length - 1], d = dist(p) || 1, R = [[L[0][0] + ((L[0][0] - p[0]) / d) * m, L[0][1] + ((L[0][1] - p[1]) / d) * m], ...L];
+  return debut ? R : R.reverse();
+}
 function applyAmbiance() {
   const p = ambMode === 'auto' ? preset(dakarHour()) : ambMode, dark = p === 'night' || p === 'dusk';
   ambNow = p;
   map.setConfigProperty('basemap', 'lightPreset', p);
-  for (const id of ['trains-n', 'lm-n', 'trains-beam', 'ter-glow', 'brt-stations-n', 'monuments-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', dark && !(id.startsWith('trains') && disp.trains === false) ? 'visible' : 'none');
+  for (const id of ['trains-n', 'lm-n', 'quais-n', 'ter-glow', 'brt-stations-n', 'monuments-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', dark && !(id.startsWith('trains') && disp.trains === false) ? 'visible' : 'none');
   // De nuit : vus de haut, les véhicules gardent un peu de clarté (sinon ce sont des blocs noirs), et les noms passent en
   // clair sur fond sombre.
   if (map.getLayer('trains-haut')) map.setPaintProperty('trains-haut', 'model-emissive-strength', dark ? 0.42 : 0);
+  if (map.getLayer('trains')) map.setPaintProperty('trains', 'model-emissive-strength', dark ? 0.16 : 0);   // de près : un reste de clarté, pour garder la livrée
   const names = [['gares-nom', '#0B1F3A', '#FFFFFF'], ['gares-nom-pres', '#0B1F3A', '#FFFFFF'], ['arrets-nom', '#06603A', '#BFF3D8'], ['arrets-nom-pres', '#06603A', '#BFF3D8'], ['monuments-nom', '#3A3F47', '#E6E9EF'], ['rues-nom', '#5D6672', '#A9B4C4']];
   for (const [id, day, nt] of names) if (map.getLayer(id)) { map.setPaintProperty(id, 'text-color', dark ? nt : day); map.setPaintProperty(id, 'text-halo-color', dark ? 'rgba(12,22,44,0.92)' : id === 'rues-nom' ? 'rgba(255,255,255,0.85)' : '#FFFFFF'); }
   applyReal();
@@ -813,7 +826,7 @@ function onMessage(m) {
     map.getSource('quais').setData({ type: 'FeatureCollection', features: q });
     // Les noms de rues et de lieux de la carte de base ne se posent plus sur les voies ni sur les quais.
     map.getSource('clip-ter').setData({ type: 'FeatureCollection', features: [corridor(30), ...m.stations.map((st) => disc([st.lng, st.lat], 220))] });
-    map.getSource('ter').setData({ type: 'Feature', properties: {}, geometry: m.ter?.lanes ? { type: 'MultiLineString', coordinates: ['out', 'back'].map((d) => m.ter.lanes[d].map(([la, lo]) => [lo, la])) } : { type: 'LineString', coordinates: line.P } });
+    map.getSource('ter').setData({ type: 'Feature', properties: {}, geometry: m.ter?.lanes ? { type: 'MultiLineString', coordinates: ['out', 'back'].map((d) => jusquAuxHeurtoirs(m.ter.lanes[d].map(([la, lo]) => [lo, la]), d === 'out')) } : { type: 'LineString', coordinates: line.P } });
     map.getSource('gares').setData({ type: 'FeatureCollection', features: m.stations.map((s) => ({ type: 'Feature', properties: { name: s.name }, geometry: { type: 'Point', coordinates: [s.lng, s.lat] } })) });
   } else if (m.type === 'trains') {
     const seen = new Set();
@@ -862,7 +875,7 @@ function onMessage(m) {
     calm = !!m.calm;
     try { map.setPixelRatio(m.eco ? 1.5 : Math.min(window.devicePixelRatio || 1, 2.5)); } catch (_) {}
     for (const id of ['trains', 'lm', 'quais']) if (map.getLayer(id)) map.setPaintProperty(id, 'model-cast-shadows', !m.eco);
-    for (const id of ['trains', 'trains-haut', 'trains-n', 'trains-beam', 'trains-socle', 'trains-info', 'trains-info-bus']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', !m.showTrains || ((id === 'trains-n' || id === 'trains-beam') && !night()) ? 'none' : 'visible');
+    for (const id of ['trains', 'trains-haut', 'trains-n', 'trains-socle', 'trains-info', 'trains-info-bus']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', !m.showTrains || (id === 'trains-n' && !night()) ? 'none' : 'visible');
     map.setPaintProperty('ter-line', 'line-opacity', m.contrast ? 1 : ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.45]);
     map.setPaintProperty('ter-line', 'line-width', m.contrast ? ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 6] : LINE_W);
     disp = { eco: !!m.eco, real: m.real !== false, trains: !!m.showTrains };
@@ -908,8 +921,8 @@ document.addEventListener('message', receive);
 map.on('style.load', () => { if (assetsIn) setup(); else onAssets = setup; });
 // Mise en place de la carte (une fois le style chargé et, dans l'appli, les modèles 3D reçus).
 function setup() {
-  map.addModel('ter-tail', ASSETS['ter-tail.glb'] || modelUrl('ter-head.glb') + '?queue'); map.addModel('ter-tail-n', modelUrl('ter-tail-n.glb'));
-  for (const id of ['bus-avant', 'bus-arriere', 'bus-avant-n', 'bus-arriere-n', 'ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt-g', 'ter-st-halt-d', 'ter-st-pole-g', 'ter-st-pole-d', 'ter-st-pole-m']) map.addModel(id, modelUrl(id + '.glb'));
+  map.addModel('ter-tail', ASSETS['ter-tail.glb'] || modelUrl('ter-head.glb') + '?queue'); map.addModel('ter-tail-n', modelUrl('ter-tail-n.glb')); map.addModel('ter-tail-h', ASSETS['ter-tail-h.glb'] || modelUrl('ter-head-h.glb') + '?queue');
+  for (const id of ['bus-avant', 'bus-arriere', 'bus-avant-n', 'bus-arriere-n', 'bus-avant-h', 'bus-arriere-h', 'ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'ter-head-h', 'ter-mid-h', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt-g', 'ter-st-halt-d', 'ter-st-pole-g', 'ter-st-pole-d', 'ter-st-pole-m', 'ter-st-end-n', 'ter-st-halt-g-n', 'ter-st-halt-d-n', 'ter-st-pole-g-n', 'ter-st-pole-d-n', 'ter-st-pole-m-n']) map.addModel(id, modelUrl(id + '.glb'));
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   // Décor généré (essai) : bâtiments autour de la gare de Dakar, avec fenêtres ; de nuit, une partie s'allume.
   // Zones de décor. Dakar est dans l'appli ; les autres gares se téléchargent quand on s'en approche (puis restent en cache).
@@ -1162,31 +1175,48 @@ function setup() {
   map.addLayer({ id: 'clip-ter', type: 'clip', source: 'clip-ter', slot: 'middle', layout: { 'clip-layer-types': ['symbol'], 'clip-layer-scope': ['basemap'] } });
   map.addLayer({ id: 'lm-clip', type: 'clip', source: 'lm-clip', slot: 'middle', layout: { 'clip-layer-types': ['model', 'symbol'], 'clip-layer-scope': ['basemap'] } });
   map.addLayer({ id: 'quais', type: 'model', source: 'quais', slot: 'middle', minzoom: 16.3, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 16.3, 0, 16.8, 1], 'model-rotation': [0, 0, ['get', 'rot']], 'model-scale': ['interpolate', ['linear'], ['get', 'k'], 0.5, ['literal', [1, 0.5, 1]], 8, ['literal', [1, 8, 1]]], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
+  map.addLayer({ id: 'quais-n', type: 'model', source: 'quais', slot: 'middle', minzoom: 16.3, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 16.3, 0, 16.8, 1], 'model-rotation': [0, 0, ['get', 'rot']], 'model-scale': ['interpolate', ['linear'], ['get', 'k'], 0.5, ['literal', [1, 0.5, 1]], 8, ['literal', [1, 8, 1]]], 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'lm', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'lm-n', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1 } });
+  // Tout ce qui est peint au sol passe sous les gares et les monuments (sinon les voies se voyaient à travers les toits).
+  const sol = (couche) => map.addLayer(couche, 'quais');
   // De nuit, la ligne garde une lueur (comme chez Tracé) au lieu de disparaître dans le noir.
   // Vue de haut, les deux sens sont écartés de l'axe (même calcul que pour les véhicules) : la ligne se lit comme une
   // double voie et chaque rame roule sur la sienne. L'écart se referme en approchant, jusqu'aux vrais rails.
   const OFF = ['interpolate', ['linear'], ['zoom'], ...SZ.flatMap((z, i) => [z, AXE[i]])];
-  map.addLayer({ id: 'ter-glow', type: 'line', source: 'ter', slot: 'middle', layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'line-offset': OFF, 'line-color': BRAND, 'line-opacity': 0.45, 'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 4, 17, 14], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 8, 17, 26], 'line-emissive-strength': 1 } });
-  const RUBAN = (id, src, col) => map.addLayer({ id, type: 'line', source: src, slot: 'middle', maxzoom: 16.6, layout: { 'line-join': 'round' }, paint: { 'line-color': col, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.4, 0.16, 16.5, 0], 'line-emissive-strength': 1,
+  // De près, le trait laisse place à la vraie voie : ballast, traverses et rails pour le TER, couloir et chevrons (sens de
+  // circulation) pour le BRT. De simples lignes, larges en mètres : rien de plus à charger ni à calculer pour le téléphone.
+  const MW = (m) => ['interpolate', ['exponential', 2], ['zoom'], 14, m / mppAt(14), 22, m / mppAt(22)], VU = (a, b, o = 1) => ['interpolate', ['linear'], ['zoom'], a, 0, b, o];
+  const VOIE = (id, src, from, paint) => sol({ id, type: 'line', source: src, slot: 'middle', minzoom: from, layout: { 'line-join': 'round' }, paint: { 'line-offset': OFF, ...paint } });
+  VOIE('ter-ballast', 'ter', 16.2, { 'line-color': '#D3CCC1', 'line-width': MW(4.7), 'line-blur': MW(0.7), 'line-opacity': VU(16.2, 17) });
+  VOIE('ter-traverses', 'ter', 17.9, { 'line-color': '#A79E92', 'line-width': MW(2.5), 'line-dasharray': [0.1, 0.14], 'line-opacity': VU(17.9, 18.7, 0.9) });
+  VOIE('ter-rails', 'ter', 17, { 'line-color': '#6F7983', 'line-gap-width': MW(1.4), 'line-width': MW(0.17), 'line-opacity': VU(17, 17.8) });
+  VOIE('brt-couloir', 'brt', 16.2, { 'line-color': '#DCE9E1', 'line-width': MW(3.5), 'line-opacity': VU(16.2, 17) });
+  VOIE('brt-bords', 'brt', 17, { 'line-color': '#FFFFFF', 'line-gap-width': MW(3.2), 'line-width': MW(0.16), 'line-opacity': VU(17, 17.8) });
+  sol({ id: 'ter-glow', type: 'line', source: 'ter', slot: 'middle', layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'line-offset': OFF, 'line-color': BRAND, 'line-opacity': 0.45, 'line-blur': ['interpolate', ['linear'], ['zoom'], 10, 4, 17, 14], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 8, 17, 26], 'line-emissive-strength': 1 } });
+  const RUBAN = (id, src, col) => sol({ id, type: 'line', source: src, slot: 'middle', maxzoom: 16.6, layout: { 'line-join': 'round' }, paint: { 'line-color': col, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.4, 0.16, 16.5, 0], 'line-emissive-strength': 1,
     'line-offset': ['interpolate', ['linear'], ['zoom'], ...SZ.flatMap((z, i) => [z, AXE[i] / 2])], 'line-width': ['interpolate', ['linear'], ['zoom'], ...SZ.flatMap((z, i) => [z, AXE[i] + 0.6])] } });
   RUBAN('ter-ruban', 'ter', BRAND); RUBAN('brt-ruban', 'brt', BRT_COL);
-  map.addLayer({ id: 'ter-casing', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-offset': OFF, 'line-color': '#FFFFFF', 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3.4, 16, 6.4], 'line-emissive-strength': 1 } });
-  map.addLayer({ id: 'ter-line', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': BRAND, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.45], 'line-offset': OFF, 'line-width': LINE_W, 'line-emissive-strength': 1 } });
+  sol({ id: 'ter-casing', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-offset': OFF, 'line-color': '#FFFFFF', 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3.4, 16, 6.4], 'line-emissive-strength': 1 } });
+  sol({ id: 'ter-line', type: 'line', source: 'ter', slot: 'middle', paint: { 'line-color': BRAND, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.45], 'line-offset': OFF, 'line-width': LINE_W, 'line-emissive-strength': 1 } });
   // Ligne du BRT (couloir réservé) en vert, et ses stations.
-  map.addLayer({ id: 'brt-casing', type: 'line', source: 'brt', slot: 'middle', layout: { 'line-join': 'round' }, paint: { 'line-offset': OFF, 'line-color': '#FFFFFF', 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3.4, 16, 6.4], 'line-emissive-strength': 1 } });
-  map.addLayer({ id: 'brt-line', type: 'line', source: 'brt', slot: 'middle', layout: { 'line-join': 'round' }, paint: { 'line-color': BRT_COL, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.4], 'line-offset': OFF, 'line-width': LINE_W, 'line-emissive-strength': 1 } });
+  sol({ id: 'brt-casing', type: 'line', source: 'brt', slot: 'middle', layout: { 'line-join': 'round' }, paint: { 'line-offset': OFF, 'line-color': '#FFFFFF', 'line-opacity': 0.5, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3.4, 16, 6.4], 'line-emissive-strength': 1 } });
+  sol({ id: 'brt-line', type: 'line', source: 'brt', slot: 'middle', layout: { 'line-join': 'round' }, paint: { 'line-color': BRT_COL, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.75, 16, 0.4], 'line-offset': OFF, 'line-width': LINE_W, 'line-emissive-strength': 1 } });
+  // Chevrons du sens de circulation, posés sur le trait du couloir.
+  const chev = document.createElement('canvas'), gc = chev.getContext('2d'); chev.width = chev.height = 48; gc.strokeStyle = BRT_COL; gc.lineWidth = 8; gc.lineCap = gc.lineJoin = 'round';
+  gc.beginPath(); gc.moveTo(17, 8); gc.lineTo(33, 24); gc.lineTo(17, 40); gc.stroke(); map.addImage('chevron', gc.getImageData(0, 0, 48, 48), { pixelRatio: 2 });
+  sol({ id: 'brt-sens', type: 'symbol', source: 'brt', slot: 'middle', minzoom: 17.2, layout: { 'symbol-placement': 'line', 'symbol-spacing': 150, 'icon-image': 'chevron', 'icon-size': ['interpolate', ['exponential', 1.7], ['zoom'], 17.2, 0.42, 20, 1.6],
+    'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-keep-upright': false, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0 }, paint: { 'icon-opacity': VU(17.2, 17.9, 0.85), 'icon-emissive-strength': 0.7 } });
   // Stations du BRT en 3D (scripts/brt/stations.py, d'après les quais d'OpenStreetMap) : quai, piliers, auvent solaire,
   // parois vitrées, bancs ; éclairées la nuit.
   const STATIONS_BRT = [{"model": "brt-st-0", "ll": [-17.398573, 14.7742149]}, {"model": "brt-st-1", "ll": [-17.4230489, 14.7619709]}, {"model": "brt-st-2", "ll": [-17.4501308, 14.7407457]}, {"model": "brt-st-3", "ll": [-17.4606663, 14.7125456]}, {"model": "brt-st-4", "ll": [-17.4495626, 14.692785]}, {"model": "brt-st-5", "ll": [-17.4413085, 14.6758695]}];
-  for (const st of STATIONS_BRT) for (const k of ['', '-n']) addModelCached(st.model + k, ASSETS[st.model + k + '.glb'] || modelUrl(st.model + k + '.glb') + '?v=2');
+  for (const st of STATIONS_BRT) for (const k of ['', '-n']) addModelCached(st.model + k, ASSETS[st.model + k + '.glb'] || modelUrl(st.model + k + '.glb') + '?v=3');
   map.addSource('stations-brt', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: STATIONS_BRT.map((st) => ({ type: 'Feature', properties: { model: st.model }, geometry: { type: 'Point', coordinates: st.ll } })) } });
   map.addLayer({ id: 'brt-stations', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 16.3, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 16.3, 0, 16.8, 1], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'brt-stations-n', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 16.3, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 16.3, 0, 16.8, 1], 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false } });
   // Monuments de Dakar (scripts/monuments/monuments.py) sur leurs vraies emprises : visibles de loin, comme des repères.
   const MONUMENTS = [{"key": "mcn", "name": "Musée des Civilisations Noires", "model": "mon-mcn", "ll": [-17.4350724, 14.67745], "r": 48.6}, {"key": "gmd", "name": "Grande Mosquée de Dakar", "model": "mon-gmd", "ll": [-17.4425611, 14.678133], "r": 69.3}, {"key": "mas", "name": "Massalikoul Djinane", "model": "mon-mas", "ll": [-17.4486466, 14.7010755], "r": 79.1}, {"key": "arene", "name": "Arène nationale de lutte", "model": "mon-arene", "ll": [-17.3989189, 14.761428], "r": 71.0}, {"key": "stade", "name": "Stade Abdoulaye Wade", "model": "mon-stade", "ll": [-17.2010573, 14.7323464], "r": 131.2}, {"key": "cathedrale", "name": "Cathédrale du Souvenir africain", "model": "mon-cathedrale", "ll": [-17.4376239, 14.6653978], "r": 34.0}];
-  for (const mo of MONUMENTS) for (const k of ['', '-n']) addModelCached(mo.model + k, ASSETS[mo.model + k + '.glb'] || modelUrl(mo.model + k + '.glb') + '?v=1');
+  for (const mo of MONUMENTS) for (const k of ['', '-n']) addModelCached(mo.model + k, ASSETS[mo.model + k + '.glb'] || modelUrl(mo.model + k + '.glb') + '?v=2');
   map.addSource('monuments', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: MONUMENTS.map((mo) => ({ type: 'Feature', properties: { model: mo.model, name: mo.name }, geometry: { type: 'Point', coordinates: mo.ll } })) } });
   map.addLayer({ id: 'monuments', type: 'model', source: 'monuments', slot: 'middle', minzoom: 12, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'monuments-n', type: 'model', source: 'monuments', slot: 'middle', minzoom: 12, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false } });
@@ -1379,13 +1409,13 @@ function setup() {
   // Rames et bus : taille selon le zoom (voir SIZE). De haut, sans ombres, qui seraient démesurées ; de près, à la
   // taille réelle avec ombres. Mapbox retire sinon des modèles quand plusieurs tombent au même endroit (deux trains qui
   // se croisent perdaient des voitures) : « model-allow-density-reduction » à false.
-  const VEHIC = ['match', ['get', 'model'], ['point', 'beam'], false, true], KEEP = { 'model-allow-density-reduction': false };
+  const VEHIC = ['!=', ['get', 'model'], 'point'], KEEP = { 'model-allow-density-reduction': false };
   const scale = ['interpolate', ['linear'], ['zoom'], ...SC_Z.flatMap((z, i) => [z, ['match', ['get', 'model'], ['bus-avant', 'bus-arriere'], ['literal', modelScale('bus', i)], 'ter-mid', ['literal', modelScale('ter', i, true)], ['literal', modelScale('ter', i)]]])];
   const VP = { 'model-scale': scale, 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d' }, FADE_IN = ['interpolate', ['linear'], ['zoom'], 10.5, 0, 11.2, 1];
-  map.addLayer({ id: 'trains-haut', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, maxzoom: 16.4, filter: VEHIC, layout: { 'model-id': ['get', 'model'], ...KEEP }, paint: { ...VP, 'model-opacity': FADE_IN, 'model-cast-shadows': false, 'model-receive-shadows': false } });
+  // De haut : modèles allégés « -h » (grands aplats, 300 triangles au lieu de 4 600), plus nets et moins lourds à dessiner.
+  map.addLayer({ id: 'trains-haut', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, maxzoom: 16.4, filter: VEHIC, layout: { 'model-id': ['concat', ['get', 'model'], '-h'], ...KEEP }, paint: { ...VP, 'model-opacity': FADE_IN, 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'trains', type: 'model', source: 'trains', slot: 'top', minzoom: 16.4, filter: VEHIC, layout: { 'model-id': ['get', 'model'], ...KEEP }, paint: { ...VP, 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'trains-n', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, filter: VEHIC, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none', ...KEEP }, paint: { ...VP, 'model-opacity': FADE_IN, 'model-emissive-strength': 1 } });
-  map.addLayer({ id: 'trains-beam', type: 'circle', source: 'trains', slot: 'top', minzoom: 15, filter: ['==', ['get', 'model'], 'beam'], layout: { visibility: night() ? 'visible' : 'none' }, paint: { 'circle-color': '#FFF2D6', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, 0.55], 'circle-blur': 0.85, 'circle-pitch-alignment': 'map', 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 15, 4, 17, 15, 19, 60], 'circle-emissive-strength': 1 } });
   map.addLayer({ id: 'me', type: 'circle', source: 'me', slot: 'top', paint: { 'circle-radius': 8, 'circle-color': '#2F6BFF', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
   // Un glissé du doigt arrête le suivi ; un pincement garde le suivi mais fixe le nouveau zoom.
   // Suivi : un pincement garde le train et fixe le nouveau zoom ; une rotation à deux doigts libère le cap.
