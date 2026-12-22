@@ -521,7 +521,7 @@ const applyReal = () => {
 const night = () => ['night', 'dusk'].includes(map.getConfigProperty ? map.getConfigProperty('basemap', 'lightPreset') : '');
 const preset = (h) => (h < 6 || h >= 20 ? 'night' : h < 7.5 ? 'dawn' : h >= 18.5 ? 'dusk' : 'day');
 const map = new mapboxgl.Map({
-  container: 'map', style: 'mapbox://styles/mapbox/standard', center: [-17.4400, 14.6900], zoom: 11.6, pitch: 0, bearing: 0,
+  container: 'map', language: 'fr', style: 'mapbox://styles/mapbox/standard', center: [-17.4400, 14.6900], zoom: 11.6, pitch: 0, bearing: 0,
   config: { basemap: { lightPreset: preset(dakarHour()), showPointOfInterestLabels: false, showTransitLabels: false, show3dObjects: true, show3dBuildings: false } },
   attributionControl: { compact: true, customAttribution: '© Overture Maps Foundation' }, pitchWithRotate: true, maxPitch: 80,
 });
@@ -697,7 +697,7 @@ const BASE_Z = 17;   // au-delà, plus de socle : la rame est à sa taille réel
 function drawTrains() {
   if (!line || !map.getSource('trains')) return;
   const f = [], seg = [], z = map.getZoom(), mpp = mppAt(z), turn = map.getBearing();
-  for (const t of trains.values()) if (!t.hidden) {
+  for (const t of trains.values()) if (!t.hidden && !(seul && z < 15.6 && !seul.has(t.key))) {
     f.push(...carsOf(t, z));
     // Point d'accroche de l'étiquette (prochaine gare et heure) : au bout du véhicule le plus haut à l'écran, ou à son
     // milieu s'il est en travers, pour qu'elle se pose au-dessus sans jamais le couvrir.
@@ -732,9 +732,12 @@ function tick() {
   // en toute circonstance (vus de toute la ville, quelques images par seconde suffisent ; de près ou en suivi, toutes).
   const zNow = map.getZoom(), fps = Math.max(6, (28 / mppAt(zNow)) * (map.getPixelRatio ? Math.min(3, map.getPixelRatio()) : 2.5));
   const bNow = map.getBearing();
-  if (follow || zNow !== drawZ || bNow !== drawB || fps > 40 || nowT - drawT >= 1000 / fps - 4) { drawT = nowT; drawZ = zNow; drawB = bNow; drawTrains(); }
+  if (follow || gui || zNow !== drawZ || bNow !== drawB || fps > 40 || nowT - drawT >= 1000 / fps - 4) { drawT = nowT; drawZ = zNow; drawB = bNow; drawTrains(); }
+  dessineMoi(nowT);
+  if (gui && gui.phase === 'bord' && gui.key && parcours && nowT - trajetT > 120) { trajetT = nowT; dessineTrajet(); }
   const t = follow && trains.get(follow);
-  if (t && line && !t.hidden && !map.isZooming() && !map.isRotating()) {
+  if (gui) cameraGuide(nowT);
+  else if (t && line && !t.hidden && !map.isZooming() && !map.isRotating()) {
     const now_ = performance.now(), dt = Math.min(0.25, fT ? (now_ - fT) / 1000 : 0.016); fT = now_;
     const fr = (f) => (calm ? 1 : 1 - Math.pow(1 - f, dt * 60)); // même douceur quel que soit le nombre d'images par seconde
     const V = VIEWS[fView] || VIEWS.arriere;
@@ -761,6 +764,90 @@ function tick() {
 // Lumière du jour, de l'aube, du crépuscule ou de la nuit. En mode automatique, elle suit l'heure de Dakar,
 // même si l'appli reste ouverte (vérifiée chaque minute).
 let ambMode = 'auto', ambNow = '';
+
+// ---------- Ma position : point, cap et précision ----------
+let moi = null, moiDessine = true;
+const ouMoi = (t) => { const f = Math.max(0, Math.min(1, (t - moi.t0) / moi.dur)); return [moi.a[0] + (moi.b[0] - moi.a[0]) * f, moi.a[1] + (moi.b[1] - moi.a[1]) * f]; };
+function dessineMoi(t) {
+  if (!moi || moiDessine || !map.getSource('me')) return;
+  if (t - moi.t0 >= moi.dur) moiDessine = true;
+  map.getSource('me').setData({ type: 'Feature', properties: { brg: moi.brg ?? 0, cap: moi.brg != null, acc: moi.acc > 25 ? Math.min(400, moi.acc) : 0 }, geometry: { type: 'Point', coordinates: ouMoi(t) } });
+}
+
+// ---------- Le trajet sur la carte ----------
+// Pendant qu'un trajet est affiché, tout le reste s'efface : les autres lignes pâlissent, les gares et les véhicules
+// étrangers au trajet disparaissent de la vue d'ensemble. Le chemin déjà parcouru passe en gris.
+let parcours = null, seul = null, voulu = null;
+const PALE = { 'ter-line': 0.13, 'brt-line': 0.13, 'ter-casing': 0, 'brt-casing': 0, 'ter-ruban': 0, 'brt-ruban': 0, 'ter-glow': 0 }, PLEIN = {};
+function palir(on) {
+  for (const id of Object.keys(PALE)) { if (!map.getLayer(id)) continue; PLEIN[id] ??= map.getPaintProperty(id, 'line-opacity'); map.setPaintProperty(id, 'line-opacity', on ? PALE[id] : PLEIN[id]); }
+  for (const id of ['gares', 'arrets', 'gares-nom', 'arrets-nom']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible');
+}
+const coupe = (c, f) => {   // le tracé en deux : fait, reste à faire
+  const d = [0]; for (let i = 1; i < c.length; i++) d.push(d[i - 1] + Math.hypot((c[i][0] - c[i - 1][0]) * 107500, (c[i][1] - c[i - 1][1]) * 110574));
+  const x = d[d.length - 1] * f; let i = 1; while (i < d.length - 1 && d[i] < x) i++;
+  const k = (x - d[i - 1]) / (d[i] - d[i - 1] || 1), p = [c[i - 1][0] + (c[i][0] - c[i - 1][0]) * k, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * k];
+  return [[...c.slice(0, i), p], [p, ...c.slice(i)]];
+};
+// Part du tronçon déjà faite quand on suit un véhicule : jusqu'à son nez, d'après sa position affichée.
+function partVehicule() {
+  const v = gui?.phase === 'bord' && gui.key ? trains.get(gui.key) : null, x = v && !v.hidden && parcours?.i != null && parcours.fc.features.find((q) => q.properties.i === parcours.i && q.properties.k === 'ride'); if (!x) return null;
+  const c = x.geometry.coordinates, p = posAt(v, (v.len || 72) / 2000, shownKm(v, lenOf(v) / 2000)).ll; let d = 0, best = 1e9, at = 0;
+  for (let i = 1; i < c.length; i++) { const ax = (c[i - 1][0] - p[0]) * 107500, ay = (c[i - 1][1] - p[1]) * 110574, dx = (c[i][0] - c[i - 1][0]) * 107500, dy = (c[i][1] - c[i - 1][1]) * 110574, L = Math.hypot(dx, dy) || 1, t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (L * L))), e = Math.hypot(ax + dx * t, ay + dy * t); if (e < best) { best = e; at = d + L * t; } d += L; }
+  return at / d;
+}
+let trajetT = 0;
+function dessineTrajet() {
+  const src = map.getSource('route'); if (!src) return;
+  if (!parcours) { src.setData({ type: 'FeatureCollection', features: [] }); return; }
+  const { fc, i } = parcours, f = partVehicule() ?? parcours.f, out = [];
+  for (const x of fc.features) {
+    const n = x.properties.i;
+    if (i == null || n == null || n > i || (n === i && !f)) { out.push(x); continue; }
+    if (x.geometry.type !== 'LineString') { if (x.properties.end && n === i) out.push(x); continue; }
+    if (n < i) { out.push({ ...x, properties: { ...x.properties, k: 'fait' } }); continue; }
+    const [a, b] = coupe(x.geometry.coordinates, Math.min(0.9999, f));
+    out.push({ ...x, properties: { ...x.properties, k: 'fait' }, geometry: { type: 'LineString', coordinates: a } }, { ...x, geometry: { type: 'LineString', coordinates: b } });
+  }
+  src.setData({ type: 'FeatureCollection', features: out });
+}
+function trajet(m) {
+  if (!m) { parcours = seul = voulu = null; dessineTrajet(); palir(false); drawTrains(); return; }
+  const pts = [], epingle = m.fc.features.every((x) => x.geometry.type === 'Point');
+  for (const x of m.fc.features) if (x.properties.k === 'ride') x.geometry.coordinates = onLane(x.properties.line || 'TER', x.geometry.coordinates);
+  for (const x of m.fc.features) (x.geometry.type === 'Point' ? [x.geometry.coordinates] : x.geometry.coordinates).forEach((c) => pts.push(c));
+  parcours = { fc: m.fc, i: parcours?.i != null && gui ? parcours.i : null, f: gui ? parcours?.f ?? 0 : 0 }; seul = epingle ? null : new Set(m.keys || []);
+  dessineTrajet(); palir(!epingle); drawTrains();
+  if (!m.fit || pts.length < 2) return;
+  const bb = pts.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [180, 90, -180, -90]), sig = [bb.map((x) => x.toFixed(4)).join(), Math.round((m.padBottom || 0) / 40), Math.round((m.padTop || 0) / 40)].join('|');
+  if (sig === voulu) return; voulu = sig;
+  // Tout le trajet tient entre le haut et le panneau, nord en haut, à peine incliné.
+  const H = map.getContainer().clientHeight, bas = Math.min((m.padBottom || 0) + 26, H - (m.padTop || 0) - 120);
+  follow = null; map.dragPan.enable();
+  map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: Math.min((m.padTop || 0) + 60, H - bas - 90), bottom: bas, left: 48, right: 72 }, pitch: 0, bearing: 0, duration: calm ? 0 : 1100, maxZoom: 16.6, easing: ease3, essential: true });
+}
+
+// ---------- Guidage : la caméra accompagne le voyageur ----------
+let gui = null, choix = false;
+const send_ = (o) => { try { window.ReactNativeWebView.postMessage(JSON.stringify(o)); } catch (_) {} };
+const ditCentre = () => { if (!choix) return; const c = map.getCenter(); send_({ type: 'centre', ll: [c.lng, c.lat] }); };
+function cameraGuide(nowT) {
+  if (!gui || !gui.suivre || map.isEasing()) { fT = nowT; return; }
+  const dt = Math.min(0.25, fT ? (nowT - fT) / 1000 : 0.016); fT = nowT;
+  const veh = gui.phase === 'bord' && gui.key ? trains.get(gui.key) : null, p = moi && ouMoi(nowT);
+  let ll = p, z = 17.7, pt = 58, brg = gui.brg;
+  if (veh && !veh.hidden) {
+    const mk = shownKm(veh, lenOf(veh) / 2000), a = posAt(veh, -0.03, mk), b = posAt(veh, 0.03, mk);
+    ll = posAt(veh, 0.012, mk).ll; brg = (Math.atan2((b.ll[0] - a.ll[0]) * Math.cos((a.ll[1] * Math.PI) / 180), b.ll[1] - a.ll[1]) * 180) / Math.PI + 14; z = 17.6; pt = 64;
+  } else if (gui.phase === 'attente') { z = 17.5; pt = 60; } else if (gui.phase === 'arrive') { z = 17; pt = 45; brg = map.getBearing() + dt * 5; } else if (gui.phase === 'bord') { z = 14.6; pt = 30; }
+  if (!ll) return;
+  if (flat) pt = 0;
+  // Entrée dans l'étape : on glisse en une seconde ; ensuite on colle au voyageur, le cap tourne en douceur.
+  const e = calm ? 1 : Math.min(1, (nowT - gui.t0) / 1400), k = (f) => (calm ? 1 : 1 - Math.pow(1 - f, dt * 60)), pos = e < 1 ? k(0.06 + 0.3 * e * e) : 1, doux = k(0.05);
+  const c = map.getCenter(), b0 = map.getBearing(), pad = map.getPadding(), P = { top: (gui.padTop || 0) + (gui.phase === 'marche' ? 210 : 40), bottom: gui.padBottom || 0 };
+  map.jumpTo({ center: [c.lng + (ll[0] - c.lng) * pos, c.lat + (ll[1] - c.lat) * pos], zoom: map.getZoom() + (z - map.getZoom()) * doux, pitch: map.getPitch() + (pt - map.getPitch()) * doux, bearing: brg == null ? b0 : b0 + angTo(b0, brg) * (gui.phase === 'arrive' ? 1 : k(0.045)),
+    padding: { top: pad.top + (P.top - pad.top) * doux, bottom: pad.bottom + (P.bottom - pad.bottom) * doux, left: 0, right: 0 } });
+}
 // À Dakar, les voies dessinées vont jusqu'aux heurtoirs (le tracé d'OpenStreetMap s'arrête quelques mètres avant).
 function jusquAuxHeurtoirs(C, debut, m = 5.6) {
   const L = debut ? C : [...C].reverse(), kx = 111320 * Math.cos((L[0][1] * Math.PI) / 180), ky = 110574, dist = (p) => Math.hypot((L[0][0] - p[0]) * kx, (L[0][1] - p[1]) * ky);
@@ -852,7 +939,7 @@ function onMessage(m) {
   } else if (m.type === 'intro') {
     // Ouverture façon Tracé : on part de haut et de biais, puis on plonge sur la gare (4,6 s).
     // Comme Tracé : vue de toute la ville à plat, puis gros zoom direct jusqu'à l'échelle de la rue, en s'inclinant.
-    const tgt = { center: m.center, zoom: 18.1, pitch: flat ? 0 : 68, bearing: m.bearing ?? -28 };
+    const tgt = { center: m.center, zoom: m.zoom ?? 18.1, pitch: flat ? 0 : m.zoom ? 45 : 68, bearing: m.bearing ?? -28 };
     map.jumpTo({ center: [-17.4400, 14.6900], zoom: 11.6, pitch: 0, bearing: 0 });
     if (calm) { map.jumpTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 } }); return; }
     introT = setTimeout(() => map.flyTo({ ...tgt, padding: { top: 110, bottom: m.padBottom ?? 0, left: 0, right: 0 }, duration: 3200, curve: 1.2, essential: true, easing: (t) => 1 - Math.pow(1 - t, 3) }), 350);
@@ -888,22 +975,28 @@ function onMessage(m) {
   } else if (m.type === 'north') {
     map.easeTo({ bearing: 0, duration: 600 });
   } else if (m.type === 'route') {
-    clearTimeout(introT);
-    // Trajet choisi : marche en pointillés, trajet en train en trait plein ; la vue englobe tout.
-    for (const f of m.fc.features) if (f.properties.k === 'ride') f.geometry.coordinates = onLane(f.properties.line || 'TER', f.geometry.coordinates);
-    map.getSource('route').setData(m.fc); const pts = [];
-    for (const f of m.fc.features) (f.geometry.type === 'Point' ? [f.geometry.coordinates] : f.geometry.coordinates).forEach((c) => pts.push(c));
-    if (pts.length > 1 && m.fit !== false) { const bb = pts.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [180, 90, -180, -90]);
-      // Itinéraire choisi : la caméra recule en douceur pour montrer tout le trajet, vue un peu inclinée, nord en haut.
-      follow = null; map.dragPan.enable(); map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 140, bottom: Math.min((m.padBottom ?? 300) + 40, map.getContainer().clientHeight - 260), left: 40, right: 70 }, pitch: flat ? 0 : 30, bearing: 0, duration: calm ? 0 : 2200, maxZoom: 15.5, easing: ease3, essential: true }); }
+    clearTimeout(introT); trajet(m);
   } else if (m.type === 'clearRoute') {
-    map.getSource('route').setData({ type: 'FeatureCollection', features: [] });
+    trajet(null);
+  } else if (m.type === 'progres') {
+    if (parcours) { parcours.i = m.i; parcours.f = m.f; dessineTrajet(); }
+  } else if (m.type === 'guide') {
+    if (!m.on) { for (const id of ['me', 'me-cap', 'me-acc']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible'); if (gui) { gui = null; if (!follow) map.easeTo({ padding: { top: 0, bottom: padBottom, left: 0, right: 0 }, pitch: flat ? 0 : 45, duration: 600 }); } return; }
+    const neuf = !gui || gui.phase !== m.phase || gui.key !== m.key || (m.recentre && !gui.suivre);
+    clearTimeout(introT); follow = null; map.dragPan.enable();
+    gui = { ...m, suivre: !!m.recentre, t0: neuf ? performance.now() : gui.t0, brg: m.brg ?? gui?.brg }; if (neuf) fBrg = null;
+    for (const id of ['me', 'me-cap', 'me-acc']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', m.phase === 'bord' && m.key ? 'none' : 'visible');
+    liftCredits(m.padBottom || 0);
+  } else if (m.type === 'choisir') {
+    choix = !!m.on; if (choix) { map.easeTo({ padding: { top: 0, bottom: m.padBottom || 0, left: 0, right: 0 }, pitch: 0, duration: 350 }); setTimeout(ditCentre, 420); }
   } else if (m.type === 'camera') {
     clearTimeout(introT);
     const o = { center: m.center, zoom: m.zoom ?? 17.4, pitch: flat ? 0 : m.pitch ?? 68, bearing: m.bearing ?? map.getBearing(), duration: calm ? 0 : m.duration ?? 1800, essential: true, padding: { bottom: m.padBottom ?? 0 }, ...(m.curve ? { curve: m.curve, easing: (t) => 1 - Math.pow(1 - t, 3) } : {}) };
     m.fly ? map.flyTo(o) : map.easeTo(o);
   } else if (m.type === 'me') {
-    map.getSource('me').setData({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: m.ll } });
+    // Le point glisse d'une position reçue à la suivante, au rythme où elles arrivent.
+    const nowM = performance.now(), saut = !moi || Math.hypot((m.ll[0] - moi.b[0]) * 107500, (m.ll[1] - moi.b[1]) * 110574) > 400;
+    moi = { a: saut ? m.ll : ouMoi(nowM), b: m.ll, t0: nowM, dur: saut ? 1 : Math.max(200, Math.min(1500, nowM - moi.t0 + 40)), brg: m.brg, acc: m.acc || 0 }; moiDessine = false;
   } else if (m.type === 'ambiance') {
     ambMode = m.preset; applyAmbiance();
   }
@@ -1372,20 +1465,24 @@ function setup() {
       'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 16, 12.5, 19, 15], 'text-transform': 'uppercase', 'text-letter-spacing': 0.08,
       'text-pitch-alignment': 'map', 'text-rotation-alignment': 'map', 'text-max-angle': 30, 'symbol-spacing': 350, 'text-padding': 4 },
     paint: { 'text-color': '#5D6672', 'text-halo-color': 'rgba(255,255,255,0.85)', 'text-halo-width': 1.2, 'text-emissive-strength': 1 } });
-  map.addLayer({ id: 'route-walk', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#0B1F3A', 'line-width': 4, 'line-dasharray': [0, 2], 'line-emissive-strength': 1 } });
-  // Le sens de la marche : de petits chevrons blancs sur fond sombre le long des pointillés.
-  try {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 36; const g = cv.getContext('2d');
-    g.fillStyle = '#0B1F3A'; g.beginPath(); g.arc(18, 18, 12, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#FFFFFF'; g.lineWidth = 3.4; g.lineCap = 'round'; g.lineJoin = 'round';
-    g.beginPath(); g.moveTo(14, 11); g.lineTo(22, 18); g.lineTo(14, 25); g.stroke();
-    map.addImage('fleche-marche', g.getImageData(0, 0, 36, 36), { pixelRatio: 2 });
-    map.addLayer({ id: 'route-walk-dir', type: 'symbol', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'walk'], minzoom: 14,
-      layout: { 'symbol-placement': 'line', 'symbol-spacing': 90, 'icon-image': 'fleche-marche', 'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 18, 1.1], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
-      paint: { 'icon-emissive-strength': 1 } });
-  } catch (_) {}
-  map.addLayer({ id: 'route-ride', type: 'line', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-offset': OFF, 'line-color': '#FF8A3D', 'line-width': 9, 'line-emissive-strength': 1 } });
-  map.addLayer({ id: 'route-pts', type: 'circle', source: 'route', slot: 'top', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 9, 'circle-color': ['match', ['get', 'k'], 'b', '#FF8A3D', '#0B1F3A'], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
+  // Le trajet : pointillés ronds à pied, trait plein à vélo, couleur de la ligne en bus et en train ; liseré blanc dessous.
+  const RC = ['match', ['get', 'line'], 'BRT', '#0B8F50', '#2140D8'], RK = (...k) => ['in', ['get', 'k'], ['literal', k]], RW = (a, b) => ['interpolate', ['linear'], ['zoom'], 11, a, 17, b];
+  const R = (id, k, paint, layout = {}) => sol({ id, type: 'line', source: 'route', slot: 'middle', filter: RK(...k), layout: { 'line-cap': 'round', 'line-join': 'round', ...layout }, paint: { 'line-emissive-strength': 1, ...paint } });
+  R('route-fait', ['fait'], { 'line-color': '#9FB0C3', 'line-width': RW(5, 8), 'line-opacity': 0.85 });
+  R('route-bord', ['ride', 'bike'], { 'line-color': '#FFFFFF', 'line-width': RW(9, 14) });
+  R('route-ride', ['ride'], { 'line-color': RC, 'line-width': RW(6, 9) });
+  R('route-bike', ['bike'], { 'line-color': '#2F6BFF', 'line-width': RW(5, 8) });
+  R('route-walk-bord', ['walk'], { 'line-color': '#FFFFFF', 'line-width': 10.5, 'line-dasharray': [0, 1.24] });
+  R('route-walk', ['walk'], { 'line-color': '#2F6BFF', 'line-width': 7, 'line-dasharray': [0, 1.86] });
+  map.addLayer({ id: 'route-stop', type: 'circle', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'stop'], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['get', 'end'], 5.5, 2], 16, ['case', ['get', 'end'], 9, 4.5]], 'circle-color': '#FFFFFF', 'circle-stroke-color': RC, 'circle-stroke-width': ['case', ['get', 'end'], 3.5, 0], 'circle-emissive-strength': 1 } });
+  map.addLayer({ id: 'route-stop-nom', type: 'symbol', source: 'route', slot: 'top', maxzoom: 16.5, filter: ['all', ['==', ['get', 'k'], 'stop'], ['get', 'end']], layout: { 'text-field': ['get', 'name'], 'text-size': 14, 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.9, 'text-justify': 'auto', 'text-max-width': 9 }, paint: { 'text-color': '#0B1F3A', 'text-halo-color': '#FFFFFF', 'text-halo-width': 2.2, 'text-emissive-strength': 1 } });
+  // Départ : anneau bleu ; arrivée : épingle orange, posée par la pointe.
+  map.addLayer({ id: 'route-a', type: 'circle', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'a'], paint: { 'circle-radius': 6.5, 'circle-color': '#FFFFFF', 'circle-stroke-color': '#2F6BFF', 'circle-stroke-width': 4.5, 'circle-emissive-strength': 1 } });
+  { const cv = document.createElement('canvas'), k = 3; cv.width = 40 * k; cv.height = 52 * k; const g = cv.getContext('2d'); g.scale(k, k);
+    g.fillStyle = 'rgba(11,31,58,0.22)'; g.beginPath(); g.ellipse(20, 48.5, 7, 2.6, 0, 0, 7); g.fill();
+    g.fillStyle = '#FF7A24'; g.strokeStyle = '#FFFFFF'; g.lineWidth = 2.4; g.beginPath(); g.moveTo(20, 48); g.bezierCurveTo(16, 38, 4.5, 31, 4.5, 18.5); g.arc(20, 18.5, 15.5, Math.PI, 0); g.bezierCurveTo(35.5, 31, 24, 38, 20, 48); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#FFFFFF'; g.beginPath(); g.arc(20, 18.5, 5.6, 0, 7); g.fill(); map.addImage('epingle', g.getImageData(0, 0, 40 * k, 52 * k), { pixelRatio: k }); }
+  map.addLayer({ id: 'route-b', type: 'symbol', source: 'route', slot: 'top', filter: ['==', ['get', 'k'], 'b'], layout: { 'icon-image': 'epingle', 'icon-anchor': 'bottom', 'icon-offset': [0, 3], 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-emissive-strength': 1 } });
   // Au-dessus de chaque véhicule : la prochaine gare et l'heure d'arrivée prévue, sur une pastille à la couleur de la ligne
   // (à ne pas confondre avec le nom d'une gare). Placée après les noms des gares : elle s'efface plutôt que de les couvrir.
   for (const [lid, col, from] of [['TER', BRAND, 12.3], ['BRT', '#0B7F48', 14.3]]) {
@@ -1416,7 +1513,11 @@ function setup() {
   map.addLayer({ id: 'trains-haut', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, maxzoom: 16.4, filter: VEHIC, layout: { 'model-id': ['concat', ['get', 'model'], '-h'], ...KEEP }, paint: { ...VP, 'model-opacity': FADE_IN, 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'trains', type: 'model', source: 'trains', slot: 'top', minzoom: 16.4, filter: VEHIC, layout: { 'model-id': ['get', 'model'], ...KEEP }, paint: { ...VP, 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'trains-n', type: 'model', source: 'trains', slot: 'top', minzoom: 10.5, filter: VEHIC, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none', ...KEEP }, paint: { ...VP, 'model-opacity': FADE_IN, 'model-emissive-strength': 1 } });
-  map.addLayer({ id: 'me', type: 'circle', source: 'me', slot: 'top', paint: { 'circle-radius': 8, 'circle-color': '#2F6BFF', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3, 'circle-emissive-strength': 1 } });
+  { const cv = document.createElement('canvas'), k = 3; cv.width = cv.height = 72 * k; const g = cv.getContext('2d'); g.scale(k, k);
+    const d = g.createRadialGradient(36, 36, 6, 36, 36, 34); d.addColorStop(0, 'rgba(47,107,255,0.62)'); d.addColorStop(1, 'rgba(47,107,255,0)'); g.fillStyle = d; g.beginPath(); g.moveTo(36, 36); g.arc(36, 36, 34, -Math.PI / 2 - 0.52, -Math.PI / 2 + 0.52); g.closePath(); g.fill(); map.addImage('cap', g.getImageData(0, 0, 72 * k, 72 * k), { pixelRatio: k }); }
+  map.addLayer({ id: 'me-acc', type: 'circle', source: 'me', slot: 'top', filter: ['>', ['get', 'acc'], 0], paint: { 'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], 10, ['/', ['get', 'acc'], mppAt(10)], 20, ['/', ['get', 'acc'], mppAt(20)]], 'circle-color': '#2F6BFF', 'circle-opacity': 0.12, 'circle-pitch-alignment': 'map', 'circle-emissive-strength': 1 } });
+  map.addLayer({ id: 'me-cap', type: 'symbol', source: 'me', slot: 'top', filter: ['get', 'cap'], layout: { 'icon-image': 'cap', 'icon-rotate': ['get', 'brg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': 1.25 }, paint: { 'icon-emissive-strength': 1 } });
+  map.addLayer({ id: 'me', type: 'circle', source: 'me', slot: 'top', paint: { 'circle-radius': 9, 'circle-color': '#2F6BFF', 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3.5, 'circle-pitch-alignment': 'map', 'circle-emissive-strength': 1 } });
   // Un glissé du doigt arrête le suivi ; un pincement garde le suivi mais fixe le nouveau zoom.
   // Suivi : un pincement garde le train et fixe le nouveau zoom ; une rotation à deux doigts libère le cap.
   map.on('zoomend', (e) => { if (e.originalEvent && follow) fZoom = map.getZoom(); });
@@ -1441,6 +1542,15 @@ function setup() {
     const g = map.queryRenderedFeatures([[e.point.x - 16, e.point.y - 16], [e.point.x + 16, e.point.y + 16]], { layers: ['gares', 'arrets'] });
     if (g.length) send({ type: 'station', name: g[0].properties.name });
   });
+  for (const ev of ['dragstart', 'rotatestart', 'pitchstart', 'zoomstart']) map.on(ev, (e) => { if (e.originalEvent && gui && gui.suivre) { gui.suivre = false; send({ type: 'libre' }); } });
+  map.on('moveend', ditCentre);
+  // Appui long (0,5 s sans bouger) : poser un repère, comme dans Google Maps.
+  let lt = 0, lp = null; const lache = () => clearTimeout(lt), cv = map.getCanvasContainer();
+  const presse = (x, y) => { lp = [x, y]; lache(); lt = setTimeout(() => { if (choix || gui || map.isMoving()) return; const r = cv.getBoundingClientRect(), p = map.unproject([x - r.left, y - r.top]); send({ type: 'point', ll: [p.lng, p.lat] }); }, 520); };
+  cv.addEventListener('touchstart', (e) => { if (e.touches.length === 1) presse(e.touches[0].clientX, e.touches[0].clientY); else lache(); }, { passive: true });
+  cv.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (lp && Math.hypot(t.clientX - lp[0], t.clientY - lp[1]) > 9) lache(); }, { passive: true });
+  cv.addEventListener('touchend', lache, { passive: true }); cv.addEventListener('touchcancel', lache, { passive: true });
+  cv.addEventListener('contextmenu', (e) => { const r = cv.getBoundingClientRect(), p = map.unproject([e.clientX - r.left, e.clientY - r.top]); if (!choix && !gui) send({ type: 'point', ll: [p.lng, p.lat] }); });
   window.__pick = pickTrain;
   ready = true; pending.splice(0).forEach(onMessage);
   requestAnimationFrame(tick);
