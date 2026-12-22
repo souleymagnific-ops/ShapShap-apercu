@@ -45,7 +45,7 @@ const VILLE_GEN = (() => {
     if (nv >= cap) plus();
     const i = nv * 12, j = nv * 24;
     i16[i] = x * 100; i16[i + 1] = y * 100; i16[i + 2] = z * 100; i16[i + 3] = toitCm; i16[i + 4] = cx; i16[i + 5] = cy; i16[i + 6] = u * 1024; i16[i + 7] = v * 1024;
-    i8[j + 16] = nx * 127; i8[j + 17] = ny * 127; i8[j + 18] = nz * 127; u8[j + 19] = couche; u8[j + 20] = genre; u8[j + 21] = teinte; u8[j + 22] = graine; u8[j + 23] = ao * 255;
+    i8[j + 16] = nx * 127; i8[j + 17] = ny * 127; i8[j + 18] = nz * 127; u8[j + 19] = couche; u8[j + 20] = genre; u8[j + 21] = teinte; u8[j + 22] = graine; u8[j + 23] = ao >= 1 ? 255 : ao * 255;
     return nv++;
   };
   let F, R, N, D;   // triangles : façades de loin, toits, façades de près, détails
@@ -72,7 +72,7 @@ const VILLE_GEN = (() => {
   const boite = (L, x, y, ux, uy, a, b, z0, z1, couche, genre, teinte, t2 = teinte, dessous = false) => {
     const P = [[-a, -b], [a, -b], [a, b], [-a, b]].map(([p, q]) => [x + ux * p - uy * q, y + uy * p + ux * q]);
     for (let i = 0; i < 4; i++) { const p = P[i], q = P[(i + 1) % 4], l = (i % 2 ? b : a) * 2; mur(L, p[0], p[1], q[0], q[1], z0, z1, 0, l / (genre === MUR ? BANDE : 3.2), 0, (z1 - z0) / (genre === MUR ? ET : 3.2), couche, genre, teinte, 0.82, 1); }
-    const h = (z, nz) => { const q = P.map((p, i) => S(p[0], p[1], z, (i === 1 || i === 2 ? a : 0) * 0.6, (i > 1 ? b : 0) * 0.6, 0, 0, nz, UNI, BOUT, t2, nz > 0 ? 1 : 0.6)); Q(L, ...(nz > 0 ? q : q.reverse())); };
+    const ct = genre === MUR ? TOIT : UNI, u0 = genre === MUR ? ((x * 0.37 + 90) % 1) * 0.6 + 0.12 : 0, h = (z, nz) => { const q = P.map((p, i) => S(p[0], p[1], z, u0 + (i === 1 || i === 2 ? a : 0) * (ct === UNI ? 0.6 : 0.09), u0 + (i > 1 ? b : 0) * (ct === UNI ? 0.6 : 0.09), 0, 0, nz, ct, BOUT, t2, nz > 0 ? (ct === UNI ? 1 : 0.95) : 0.6)); Q(L, ...(nz > 0 ? q : q.reverse())); };
     h(z1, 1); if (dessous) h(z0, -1);
   };
   // Tube ou cône à n pans, du rayon r0 (en bas) au rayon r1 (en haut), bouché en haut.
@@ -212,10 +212,11 @@ const VILLE_GEN = (() => {
   function station(P, mx, my, ux, uy, A, complet) {
     let a = 0, b = 0; for (const p of P) { a = Math.max(a, Math.abs((p[0] - mx) * ux + (p[1] - my) * uy)); b = Math.max(b, Math.abs((p[1] - my) * ux - (p[0] - mx) * uy)); } auventStation(mx, my, ux, uy, Math.min(14, a), Math.min(9, b), complet);
   }
+  let aires = [];   // dalles des stations-service, pour le sol
   function auventStation(x, y, ux, uy, a, b, complet) {
     toitCm = 550; cx = x * 100; cy = y * 100; const c = T_BACHE + (graine % 3), k = (s, t) => [x + ux * s - uy * t, y + uy * s + ux * t], K = [k(-a, -b), k(a, -b), k(a, b), k(-a, b)];
     for (let i = 0; i < 4; i++) { const p = K[i], q = K[(i + 1) % 4]; mur(R, p[0], p[1], q[0], q[1], 4.7, 5.5, 0, 1, 0, 1, UNI, BOUT, T_BLANC); mur(R, p[0] + (q[1] - p[1]) * 0.002, p[1] - (q[0] - p[0]) * 0.002, q[0] + (q[1] - p[1]) * 0.002, q[1] - (q[0] - p[0]) * 0.002, 4.95, 5.25, 0, 1, 0, 1, UNI, LUEUR, c); }
-    Q(R, ...K.map((p) => S(p[0], p[1], 5.5, 0.5, 0.5, 0, 0, 1, UNI, BOUT, T_BLANC, 0.95))); Q(R, ...K.map((p, i) => S(p[0], p[1], 4.7, (i === 1 || i === 2 ? a : 0) / 3, (i > 1 ? b : 0) / 3, 0, 0, -1, DALLE, BOUT, T_BLANC, 0.9)).reverse());
+    aires.push([k(-a - 5, -b - 4), k(a + 5, -b - 4), k(a + 5, b + 4), k(-a - 5, b + 4)]); Q(R, ...K.map((p, i) => S(p[0], p[1], 5.5, 0.13 + (i === 1 || i === 2 ? a : 0) / 24, 0.13 + (i > 1 ? b : 0) / 24, 0, 0, 1, TOIT, BOUT, 7, 0.92))); Q(R, ...K.map((p, i) => S(p[0], p[1], 4.7, (i === 1 || i === 2 ? a : 0) / 3, (i > 1 ? b : 0) / 3, 0, 0, -1, DALLE, BOUT, T_BLANC, 0.9)).reverse());
     for (const [s, t] of [[-0.62, -0.5], [0.62, -0.5], [0.62, 0.5], [-0.62, 0.5]]) { const p = k(a * s, b * t); boite(R, p[0], p[1], ux, uy, 0.2, 0.2, 0, 4.7, UNI, BOUT, T_BLANC); if (complet) { const q = k(a * s + (s < 0 ? 1.4 : -1.4), b * t); boite(D, q[0], q[1], ux, uy, 0.32, 0.5, 0.15, 1.85, UNI, BOUT, c, T_BLANC); boite(D, q[0], q[1], ux, uy, 1.9, 0.75, 0, 0.15, UNI, BOUT, T_BETON); } }
   }
   // Étal de marché : table garnie sous un parasol, ou bâche tendue sur quatre poteaux.
@@ -236,14 +237,25 @@ const VILLE_GEN = (() => {
     Q(D, ...p.map((q) => S(q[0], q[1], h + 0.03, 0, 0, 0, 0, 1, UNI, BOUT, T_ACIER, 1))); Q(D, ...p.map((q) => S(q[0], q[1], h - 0.13, 0, 0, 0, 0, -1, UNI, LUEUR, T_LAMPE, 1)).reverse()); for (let i = 0; i < 4; i++) { const u = p[i], v = p[(i + 1) % 4]; mur(D, u[0], u[1], v[0], v[1], h - 0.13, h + 0.03, 0, 0.1, 0, 0.1, UNI, LUEUR, T_LAMPE); }
     if (sol) sol.lueur([X, Y], [0, 0], 13, 0.75);
   }
-  // Arbres de Dakar : ramure ronde et dense (neem, caïlcédrat), ou palmier.
+  // Arbres de Dakar : neem rond et touffu, caïlcédrat plus haut, bougainvillier fleuri de temps en temps, ou palmier.
+  // La ramure est faite de touffes étoilées tournées vers l'extérieur : un vrai contour de feuilles, sans transparence.
+  function touffe(x, y, z, nx, ny, nz, R, t, ao, g) {
+    const m = Math.hypot(nx, ny) || 1e-6, ux = -ny / m, uy = nx / m, wx = -nz * uy, wy = nz * ux, wz = nx * uy - ny * ux, n = 10, a0 = g * 1.7, u0 = (g * 0.37) % 1, v0 = (g * 0.73) % 1, P = [];
+    const c = S(x + nx * R * 0.30, y + ny * R * 0.30, z + nz * R * 0.30, u0, v0, nx, ny, nz, FEUILLES, BOUT, t, ao);
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * 6.28318, q = i % 2 ? 0.60 : 0.92 + ((g * 13 + i * 29) % 17) / 60, r = R * q, k = i % 2 ? 0.02 : -0.24, ca = Math.cos(a), sa = Math.sin(a), ox = ux * ca + wx * sa, oy = uy * ca + wy * sa, oz = wz * sa; let ex = nx + ox * 0.55, ey = ny + oy * 0.55, ez = nz + oz * 0.55; const l = Math.hypot(ex, ey, ez);
+      P.push(S(x + ox * r + nx * k * R, y + oy * r + ny * k * R, z + oz * r + nz * k * R, u0 + ca * q * 0.42, v0 + sa * q * 0.42, ex / l, ey / l, ez / l, FEUILLES, BOUT, t, ao * (i % 2 ? 0.88 : 1.05)));
+    }
+    for (let i = 0; i < n; i++) D.push(c, P[i], P[(i + 1) % n]);
+  }
   function arbre(x, y, r, v, sol) {
-    const k = 0.75 + (r / 255) * 0.6, h = 5.6 * k, R0 = 2.5 * k, n = 7, a0 = (v / 255) * 6.28318, dec = (i, j) => 0.86 + (((v * 31 + i * 57 + j * 131) % 97) / 97) * 0.3; toitCm = h * 100; cx = x * 100; cy = y * 100; graine = v;
-    tube(D, x, y, 0.16 * k, 0.11 * k, 0, h * 0.5, 4, T_BOIS, BOUT, false); const t = T_FEUILLE + (v % 4), P = [[0.42, 0.34], [0.94, 0.46], [1, 0.66], [0.72, 0.88]], rg = [];
-    P.forEach(([q, z], j) => { const l = []; for (let i = 0; i <= n; i++) { const a = a0 + (i / n) * 6.28318, d = dec(i % n, j) * q * R0, nz = (z - 0.6) * 2.4, m = Math.hypot(1, nz); l.push(S(x + Math.cos(a) * d, y + Math.sin(a) * d, z * h * dec((i + 3) % n, j + 5) ** 0.4, (i / n) * 2, z * 1.6, Math.cos(a) / m, Math.sin(a) / m, nz / m, FEUILLES, BOUT, t, 0.45 + 0.6 * ((j + 1) / 4))); } rg.push(l); });
-    for (let j = 1; j < rg.length; j++) for (let i = 0; i < n; i++) Q(D, rg[j - 1][i], rg[j - 1][i + 1], rg[j][i + 1], rg[j][i]);
-    const top = S(x, y, h, 1, 1.8, 0, 0, 1, FEUILLES, BOUT, t, 1), bas = S(x, y, h * 0.36, 1, 0.2, 0, 0, -1, FEUILLES, BOUT, t, 0.3); for (let i = 0; i < n; i++) { D.push(rg[3][i], rg[3][i + 1], top); D.push(bas, rg[0][i + 1], rg[0][i]); }
-    if (sol) sol.rond(x, y, R0 * 0.95, h * 0.62);
+    const k = 0.75 + (r / 255) * 0.6, haut = v % 3 === 0, h = (haut ? 7.0 : 5.6) * k, R0 = (haut ? 2.5 : 2.75) * k, zc = h * 0.66, H0 = h * 0.36, a0 = (v / 255) * 6.28318, t = T_FEUILLE + (v % 4), fleur = v % 19 === 0, M = 13; toitCm = h * 100; cx = x * 100; cy = y * 100; graine = v;
+    tube(D, x, y, 0.19 * k, 0.12 * k, 0, h * 0.5, 5, T_BOIS, BOUT, false);
+    // cœur sombre, qui bouche les jours entre les touffes
+    const an = (z, q, ao) => { const l = []; for (let i = 0; i <= 6; i++) { const a = a0 + (i / 6) * 6.28318, nz = z * 0.8, m = Math.hypot(1, nz); l.push(S(x + Math.cos(a) * R0 * q, y + Math.sin(a) * R0 * q, zc + z * H0, i / 3, z, Math.cos(a) / m, Math.sin(a) / m, nz / m, FEUILLES, BOUT, t, ao)); } return l; }, A = an(-0.42, 0.58, 0.34), B = an(0.35, 0.66, 0.55), bas = S(x, y, zc - H0 * 0.72, 0, 0, 0, 0, -1, FEUILLES, BOUT, t, 0.28), top = S(x, y, zc + H0 * 0.8, 0, 1, 0, 0, 1, FEUILLES, BOUT, t, 0.7);
+    for (let i = 0; i < 6; i++) { Q(D, A[i], A[i + 1], B[i + 1], B[i]); D.push(bas, A[i + 1], A[i], B[i], B[i + 1], top); }
+    for (let i = 0; i < M; i++) { const nz = 1 - 1.38 * ((i + 0.35) / M), m = Math.sqrt(Math.max(0, 1 - nz * nz)), a = a0 + i * 2.399963, g = v + i * 31, q = 0.56 + ((g * 7) % 23) / 80; touffe(x + Math.cos(a) * m * R0 * q, y + Math.sin(a) * m * R0 * q, zc + nz * H0 * q * 1.12 - (i % 3) * 0.05 * H0, Math.cos(a) * m, Math.sin(a) * m, nz, R0 * (0.50 + ((g * 5) % 19) / 95), fleur && g % 5 < 3 ? T_BACHE + 9 : t, 0.60 + 0.44 * Math.max(0, (nz + 0.38) / 1.38), g); }
+    if (sol) sol.rond(x, y, R0 * 0.98, h * 0.62);
   }
   function palmier(x, y, r, v, sol) {
     const h = 6.2 + (r / 255) * 3.4, a = (v / 255) * 6.28318, px = Math.cos(a) * 0.7, py = Math.sin(a) * 0.7, X = x + px, Y = y + py; toitCm = (h + 1) * 100; cx = x * 100; cy = y * 100; graine = v;
@@ -253,6 +265,20 @@ const VILLE_GEN = (() => {
       for (let j = 1; j < 4; j++) { const A = l[j - 1], B = l[j]; Q(D, A[1], B[1], B[0], A[0]); Q(D, A[2], B[2], B[1], A[1]); }
     }
     if (sol) sol.rond(X, Y, 1.7, h * 0.9);
+  }
+  // Pirogue de pêche : longue coque de bois peinte en bandes vives, l'avant et l'arrière relevés ; à l'eau, seul le haut dépasse.
+  function pirogue(x, y, a, v, flotte, sol) {
+    const L = 8.5 + (v % 9) * 0.75, ux = Math.cos(a), uy = Math.sin(a), n = 8, c1 = T_BACHE + ((v * 7) % 10), c2 = T_BACHE + ((v * 3 + 4) % 10), c3 = v % 3 ? T_BLANC : T_BACHE + 1, e = flotte ? -0.35 : 0.06; toitCm = 160; cx = x * 100; cy = y * 100; graine = v;
+    const st = []; for (let i = 0; i <= n; i++) { const t = i / n, q = 2 * t - 1, w = 0.88 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(q), 2.6)), 0.75), av = q > 0 ? 1 : 0.72; st.push({ s: q * L / 2, w, b: e + 0.55 * Math.pow(Math.abs(q), 5), h: e + 0.98 + av * 1.05 * Math.pow(Math.abs(q), 3.2) }); }
+    const P = (k, c, f) => [x + ux * k.s - uy * k.w * c, y + uy * k.s + ux * k.w * c, k.b + (k.h - k.b) * f];
+    for (const c of [1, -1]) for (let i = 0; i < n; i++) {
+      const A = st[i], B = st[i + 1]; [[0, 0.40, 0.62, c1, 0.70], [0.40, 0.72, 0.92, c3, 0.88], [0.72, 1, 1, c2, 1]].forEach(([f0, f1, , t, ao], j) => { const g0 = [0.35, 0.86, 1][j], g1 = [0.86, 1, 1.02][j], q = [P(A, c * g0, f0), P(B, c * g0, f0), P(B, c * g1, f1), P(A, c * g1, f1)], nx = -uy * c, ny = ux * c, m = q.map((p) => S(p[0], p[1], p[2], 0, 0, nx * 0.93, ny * 0.93, j ? 0.2 : -0.25, UNI, BOUT, t, ao)); Q(R, ...(c < 0 ? m : m.reverse())); });
+      const m = [P(A, c * 0.95, 1), P(B, c * 0.95, 1), P(B, c * 0.5, 0.25), P(A, c * 0.5, 0.25)].map((p, j) => S(p[0], p[1], p[2], 0, 0, uy * c * 0.6, -ux * c * 0.6, 0.8, UNI, BOUT, T_BOIS, j < 2 ? 0.8 : 0.5)); Q(R, ...(c < 0 ? m : m.reverse()));
+    }
+    for (let i = 0; i < n; i++) Q(R, ...[P(st[i], -0.5, 0.25), P(st[i + 1], -0.5, 0.25), P(st[i + 1], 0.5, 0.25), P(st[i], 0.5, 0.25)].map((p) => S(p[0], p[1], p[2], 0, 0, 0, 0, 1, UNI, BOUT, T_BOIS, 0.45)));
+    for (const i of [2, 3, 5, 6]) { const k = st[i], z = k.h - 0.12, w = k.w * 0.92, m = [[-0.13, -w], [0.13, -w], [0.13, w], [-0.13, w]].map(([p, q]) => S(x + ux * (k.s + p) - uy * q, y + uy * (k.s + p) + ux * q, z, 0, 0, 0, 0, 1, UNI, BOUT, i % 3 ? c2 : T_BOIS, 0.95)); Q(D, ...m); }
+    if (v % 3 === 0) { const k = st[4]; tube(D, x + ux * (k.s + 0.4), y + uy * (k.s + 0.4), 0.62, 0.16, e + 0.35, e + 0.95, 6, v % 2 ? 40 : 35, BOUT, false); }   // filet en tas
+    if (sol && !flotte) sol.ombre([[-0.42, -0.8], [0.42, -0.8], [0.42, 0.8], [-0.42, 0.8]].map(([p, q]) => [x + ux * L * p - uy * q, y + uy * L * p + ux * q]), 0.9);
   }
   // Mur d'enceinte, réservoir d'hydrocarbures.
   function enceinte(P, genre, g) {
@@ -277,45 +303,117 @@ const VILLE_GEN = (() => {
         xs.sort((a, b) => a - b); for (let i = 0; i + 1 < xs.length; i += 2) { const a = Math.max(0, Math.round(xs[i])), b = Math.min(TS, Math.round(xs[i + 1])); if (b > a) buf.fill(255, y * TS + a, y * TS + b); }
       }
     };
-    const flou = (b, r) => { const o = new Uint8Array(b.length), w = 2 * r + 1; for (const [src, dst, pas, saut] of [[b, o, 1, TS], [o, b, TS, 1]]) for (let l = 0; l < TS; l++) { let s = 0; const d = l * saut; for (let i = -r; i <= r; i++) s += src[d + Math.max(0, Math.min(TS - 1, i)) * pas]; for (let i = 0; i < TS; i++) { dst[d + i * pas] = s / w; s += src[d + Math.min(TS - 1, i + r + 1) * pas] - src[d + Math.max(0, i - r) * pas]; } } return b; };
+    const tmp = new Uint8Array(TS * TS), col = new Int32Array(TS), flou = (b, r) => {   // moyenne sur 2r + 1 pixels, dans un sens puis dans l'autre, par sommes glissantes
+      const w = 2 * r + 1, f = 1 / w; for (let y = 0; y < TS; y++) { const q = y * TS, a = b[q], z = b[q + TS - 1]; let s = a * r; for (let x = 0; x <= r; x++) s += b[q + x]; for (let x = 0; x < TS; x++) { tmp[q + x] = s * f; s += (x + r + 1 < TS ? b[q + x + r + 1] : z) - (x - r >= 0 ? b[q + x - r] : a); } }
+      for (let x = 0; x < TS; x++) { let s = tmp[x] * r; for (let y = 0; y <= r; y++) s += tmp[y * TS + x]; col[x] = s; }
+      for (let y = 0; y < TS; y++) { const q = y * TS, e = Math.min(TS - 1, y + r + 1) * TS, d = Math.max(0, y - r) * TS; for (let x = 0; x < TS; x++) { b[q + x] = col[x] * f; col[x] += tmp[e + x] - tmp[d + x]; } } return b; };
     return {
       ombre(P, H) {
-        const Q0 = P.map((p) => [X(p[0]), Y(p[1])]), dx = 0.16 * H * k, dy = 0.42 * H * k; remplit(Q0, pied); remplit(Q0, om);
+        const Q0 = P.map((p) => [X(p[0]), Y(p[1])]), dx = -0.20 * H * k, dy = 0.42 * H * k; remplit(Q0, pied); remplit(Q0, om);
         for (let i = 0; i < Q0.length; i++) { const a = Q0[i], b = Q0[(i + 1) % Q0.length]; if ((b[1] - a[1]) * dx - (b[0] - a[0]) * dy > 0) remplit([a, b, [b[0] + dx, b[1] + dy], [a[0] + dx, a[1] + dy]], om); }
         remplit(Q0.map((p) => [p[0] + dx, p[1] + dy]), om);
       },
-      rond(x, y, r, h) { const n = 12, P = [], dx = 0.16 * h * k, dy = 0.42 * h * k; for (let i = 0; i < n; i++) P.push([X(x) + dx + Math.cos((i / n) * 6.28318) * r * k, Y(y) + dy + Math.sin((i / n) * 6.28318) * r * k]); remplit(P, om); },
+      rond(x, y, r, h) { const n = 12, P = [], dx = -0.20 * h * k, dy = 0.42 * h * k; for (let i = 0; i < n; i++) P.push([X(x) + dx + Math.cos((i / n) * 6.28318) * r * k, Y(y) + dy + Math.sin((i / n) * 6.28318) * r * k]); remplit(P, om); },
       lueur(p, d, r = 6.5, f = 0.9) { const x0 = X(p[0] + d[0] * 1.8), y0 = Y(p[1] + d[1] * 1.8); for (let y = Math.max(0, Math.floor(y0 - r)); y <= Math.min(TS - 1, y0 + r); y++) for (let x = Math.max(0, Math.floor(x0 - r)); x <= Math.min(TS - 1, x0 + r); x++) { const e = 1 - Math.hypot(x + 0.5 - x0, y + 0.5 - y0) / r; if (e > 0) lu[y * TS + x] += e * e * f; } },
-      image() { flou(om, 1); flou(flou(pied, 2), 2); const o = new Uint8Array(TS * TS * 2); for (let i = 0; i < TS * TS; i++) { o[i * 2] = Math.min(255, Math.max(om[i], pied[i] * 0.75)); o[i * 2 + 1] = 255 * (1 - Math.exp(-lu[i])); } return o; },
+      image() { flou(om, 1); flou(flou(pied, 2), 2); const o = new Uint8Array(TS * TS * 2); for (let i = 0, j = 0; i < TS * TS; i++, j += 2) { const p = pied[i] * 0.75; o[j] = om[i] > p ? om[i] : p; if (lu[i] > 0) o[j + 1] = 255 * (1 - Math.exp(-lu[i])); } return o; },
     };
   }
 
+  // ---------- le sol vu de près (section « SOL1 » du carreau, scripts/decor/sols.py) ----------
+  // Au lieu de découper des milliers de triangles, on range dans une petite image la distance au bord de la chaussée la plus
+  // proche : la carte graphique en tire des bords nets à toute échelle, avec bordures, trottoirs et sable qui déborde.
+  // champ : R bord du bitume et des pavés (±8 m), G bord des rues à trottoir, B distance à l'axe des pistes, A pavés ?
+  // zones : R végétation (cultures au-delà de 0,9), G places (0,5) et parkings (1), B sable clair → terre rouge, A terre (0 : eau)
+  const MC = 512, HC = MC / 2, PLEIN = { 1: [0.55, 0, -1], 2: [0.82, 0, -1], 3: [1, 0, 0.62], 4: [0, 0.5, -1], 5: [0, 1, -1], 6: [0.08, 0, 0.95], 7: [0, 0, 0], 9: [0.36, 0, 0.55], 10: [0.84, 0, -1], 11: [0, 0, 0.36], 12: [0.05, 0, 0.8] };
+  const brouillon = [0, 1, 2, 3].map(() => new Float32Array(MC * MC));   // réutilisé d'un carreau à l'autre
+  function solPres(v, o, complet, bati, est) {
+    const nb = v.getUint16(o, true), gc = v.getUint16(o + 2, true), nl = v.getUint16(o + 4, true), nz = v.getUint16(o + 6, true), nm = v.getUint16(o + 8, true), nt = v.getUint16(o + 10, true); o += 12 + nb * 6; const cote = gc ? new Uint8Array(v.buffer.slice(v.byteOffset + o, v.byteOffset + o + gc * gc)) : null; o += gc * gc; const N = complet ? MC : MC / 2, M = N / 2, k = N / MC, kz = M / MC;
+    const pts = (n) => { const P = new Float32Array(n * 2); for (let j = 0; j < n * 2; j++, o += 2) P[j] = v.getInt16(o, true) / 100; return P; };
+    const [R, G, B, T0] = brouillon.map((t) => t.subarray(0, N * N)), A = new Uint8Array(N * N); R.fill(-8); G.fill(-8); B.fill(8);
+    for (let i = 0; i < nl; i++) {
+      const n = v.getUint8(o), kd = v.getUint8(o + 1), hw = v.getUint8(o + 2) / 10; o += 3; const P = pts(n), nat = (kd & 3) === 2, trot = kd & 4, pav = (kd & 3) === 1 ? 255 : 0, re = hw + (nat ? 3.2 : 4.6), re2 = re * re, f = 2.6 / hw;
+      for (let j = 0; j < n * 2 - 2; j += 2) {
+        const ax = P[j], ay = P[j + 1], dx = P[j + 2] - ax, dy = P[j + 3] - ay, l2 = dx * dx + dy * dy || 1e-6, lg = Math.sqrt(l2), y0 = Math.max(0, Math.floor((Math.min(ay, ay + dy) - re + HC) * k)), y1 = Math.min(N - 1, Math.ceil((Math.max(ay, ay + dy) + re + HC) * k)), bx0 = Math.min(ax, ax + dx) - re, bx1 = Math.max(ax, ax + dx) + re, pente = Math.abs(dy) > 0.02 * lg ? dx / dy : 0, dem = pente || Math.abs(dy) > 0.02 * lg ? (re * lg) / Math.abs(dy) : 1e9;
+        for (let y = y0; y <= y1; y++) {
+          const py = (y + 0.5) / k - HC, xc = ax + (py - ay) * pente, a = Math.max(bx0, xc - dem), b = Math.min(bx1, xc + dem), x0 = Math.max(0, Math.floor((a + HC) * k - 0.5)), x1 = Math.min(N - 1, Math.ceil((b + HC) * k - 0.5));
+          for (let x = x0, q = y * N + x0; x <= x1; x++, q++) {
+            const px = (x + 0.5) / k - HC; let t = ((px - ax) * dx + (py - ay) * dy) / l2; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = px - ax - dx * t, ey = py - ay - dy * t, d2 = ex * ex + ey * ey; if (d2 > re2) continue; const d = Math.sqrt(d2);
+            if (nat) { const e = d * f; if (e < B[q]) B[q] = e; } else { const e = hw - d; if (e > R[q]) { R[q] = e; A[q] = pav; } if (trot && e > G[q]) G[q] = e; }
+          }
+        }
+      }
+    }
+    // coins des carrefours arrondis comme les vrais : petit flou des distances (les bords droits n'en bougent pas)
+    const doux = (S, pas) => { for (let p = 0; p < pas; p++) { for (let y = 0; y < N; y++) { let q = y * N, a = S[q], b = a, c; const f = q + N - 1; for (; q < f; q++) { c = S[q + 1]; T0[q] = (a + b + b + c) * 0.25; a = b; b = c; } T0[f] = (a + b * 3) * 0.25; } for (let q = 0; q < N; q++) S[q] = T0[q]; for (let q = N, f = N * (N - 1); q < f; q++) S[q] = (T0[q - N] + 2 * T0[q] + T0[q + N]) * 0.25; } };
+    if (nl) { doux(R, complet ? 2 : 1); doux(G, 1); }
+    const C = new Uint8Array(N * N * 4); for (let q = 0, j = 0; q < N * N; q++, j += 4) { let a = R[q] * 15.9375 + 128; C[j] = a < 0 ? 0 : a > 255 ? 255 : a; a = G[q] * 15.9375 + 128; C[j + 1] = a < 0 ? 0 : a > 255 ? 255 : a; C[j + 2] = B[q] >= 8 ? 255 : B[q] * 31.875; C[j + 3] = A[q]; }
+    // zones : l'herbe pousse loin des maisons, le reste vient des surfaces d'OpenStreetMap, de la plus grande à la plus petite
+    const Z = [new Uint8Array(M * M), new Uint8Array(M * M), new Uint8Array(M * M).fill(128), new Uint8Array(M * M).fill(255)], g = 16, dens = new Float32Array((g + 2) * (g + 2));
+    for (const [x, y, a] of bati) { const i = 1 + Math.max(0, Math.min(g - 1, Math.floor(((x + HC) / MC) * g))), j = 1 + Math.max(0, Math.min(g - 1, Math.floor(((y + HC) / MC) * g))); for (let e = -1; e < 2; e++) for (let h = -1; h < 2; h++) dens[(j + h) * (g + 2) + i + e] += (a / 1024) * (e || h ? 0.09 : 0.28); }
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) { const u = ((x + 0.5) / M) * g + 0.5, w = ((y + 0.5) / M) * g + 0.5, i = Math.floor(u), j = Math.floor(w), a = u - i, b = w - j, q = j * (g + 2) + i, d = (dens[q] * (1 - a) + dens[q + 1] * a) * (1 - b) + (dens[q + g + 2] * (1 - a) + dens[q + g + 3] * a) * b; Z[0][y * M + x] = 255 * (0.17 + 0.22 * est) * Math.max(0, 1 - d * 7); }
+    const xs = []; let eau = false; for (let i = 0; i < nz; i++) {
+      const t = v.getUint8(o), nr = v.getUint8(o + 1); o += 2; if (t === 8) eau = true; const L = []; let y0 = 1e9, y1 = -1e9; for (let r = 0; r < nr; r++) { const n = v.getUint16(o, true); o += 2; const P = pts(n); L.push(P); for (let j = 1; j < P.length; j += 2) { y0 = Math.min(y0, P[j]); y1 = Math.max(y1, P[j]); } }
+      const p = PLEIN[t]; for (let y = Math.max(0, Math.ceil((y0 + HC) * kz - 0.5)); y <= Math.min(M - 1, Math.floor((y1 + HC) * kz - 0.5)); y++) {
+        const c = (y + 0.5) / kz - HC; xs.length = 0; for (const P of L) for (let j = 0, n = P.length; j < n; j += 2) { const ay = P[j + 1], by = P[(j + 3) % n]; if (ay > c !== by > c) xs.push(P[j] + ((c - ay) / (by - ay)) * (P[(j + 2) % n] - P[j])); }
+        xs.sort((a, b) => a - b); for (let j = 0; j + 1 < xs.length; j += 2) { const a = y * M + Math.max(0, Math.round((xs[j] + HC) * kz)), b = y * M + Math.min(M, Math.round((xs[j + 1] + HC) * kz)); if (b <= a) continue; if (t === 8) Z[3].fill(0, a, b); else for (let c2 = 0; c2 < 3; c2++) if (p[c2] >= 0) Z[c2].fill(p[c2] * 255, a, b); }
+      }
+    }
+    for (const A of aires) for (let y = Math.max(0, Math.floor((Math.min(...A.map((p) => p[1])) + HC) * kz)); y <= Math.min(M - 1, (Math.max(...A.map((p) => p[1])) + HC) * kz); y++) {
+      const c = (y + 0.5) / kz - HC; xs.length = 0; for (let j = 0; j < 4; j++) { const p = A[j], q = A[(j + 1) % 4]; if (p[1] > c !== q[1] > c) xs.push(p[0] + ((c - p[1]) / (q[1] - p[1])) * (q[0] - p[0])); }
+      if (xs.length === 2) { xs.sort((a, b) => a - b); const a = Math.max(0, Math.round((xs[0] + HC) * kz)), b = Math.min(M, Math.round((xs[1] + HC) * kz)); if (b > a) { Z[1].fill(255, y * M + a, y * M + b); Z[0].fill(0, y * M + a, y * M + b); } }
+    }
+    const W = new Uint8Array(M * M * 4), T = new Uint16Array(M * M); for (let c = 0; c < 4; c++) { const S = Z[c]; for (let y = 0; y < M; y++) for (let x = 0, q = y * M; x < M; x++, q++) T[q] = S[x > 0 ? q - 1 : q] + 2 * S[q] + S[x < M - 1 ? q + 1 : q]; for (let y = 0; y < M; y++) for (let x = 0, q = y * M; x < M; x++, q++) W[q * 4 + c] = (T[y > 0 ? q - M : q] + 2 * T[q] + T[y < M - 1 ? q + M : q]) / 16; }
+    // marquages : rubans posés sur la chaussée [x, y, u (dm), normale × 64, sorte], élargis à l'affichage
+    const V = [], I = []; if (complet) for (let i = 0; i < nm; i++) {
+      const n = v.getUint8(o), t = v.getUint8(o + 1); o += 2; const P = pts(n), b = V.length / 6; let u = 0;
+      if (t === 7) { let cx = 0, cy = 0; for (let j = 0; j < n; j++) { cx += P[j * 2] / n; cy += P[j * 2 + 1] / n; } V.push(cx, cy, 0, 0, 0, 7); for (let j = 0; j < n; j++) { V.push(P[j * 2], P[j * 2 + 1], 10, 0, 0, 7); I.push(b, b + 1 + j, b + 1 + ((j + 1) % n)); } continue; }
+      const boucle = n > 3 && Math.hypot(P[0] - P[n * 2 - 2], P[1] - P[n * 2 - 1]) < 0.05;
+      for (let j = 0; j < n; j++) {
+        const s = (a) => { const q = boucle ? ((a % (n - 1)) + n - 1) % (n - 1) : Math.max(0, Math.min(n - 2, a)), dx = P[q * 2 + 2] - P[q * 2], dy = P[q * 2 + 3] - P[q * 2 + 1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; }, a = s(j - 1), c = s(j); let nx = -(a[1] + c[1]), ny = a[0] + c[0]; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l; const m = Math.min(1.9, 1 / Math.max(0.5, nx * -c[1] + ny * c[0]));
+        if (j) u += Math.hypot(P[j * 2] - P[j * 2 - 2], P[j * 2 + 1] - P[j * 2 - 1]); V.push(P[j * 2], P[j * 2 + 1], u, nx * m, ny * m, t, P[j * 2], P[j * 2 + 1], u, -nx * m, -ny * m, t); if (j) { const q = b + j * 2; I.push(q - 2, q - 1, q, q, q - 1, q + 1); }
+      }
+    }
+    // tours des pâtés de maisons, pour les piétons : [nombre de points, de personnes, points…]
+    const tours = []; if (complet) for (let i = 0; i < nt; i++) { const n = v.getUint8(o), q = v.getUint8(o + 1); o += 2; const P = new Float32Array(n * 2); for (let j = 0; j < n * 2; j++, o += 2) P[j] = v.getInt16(o, true) / 50; tours.push({ P, n: q }); }
+    const nv = V.length / 6, mv = new ArrayBuffer(nv * 12), D = new DataView(mv); for (let i = 0; i < nv; i++) { const q = i * 6, e = i * 12; D.setInt16(e, Math.round(V[q] * 100), true); D.setInt16(e + 2, Math.round(V[q + 1] * 100), true); D.setInt16(e + 4, Math.round(V[q + 2] * 20), true); D.setInt8(e + 6, Math.round(V[q + 3] * 64)); D.setInt8(e + 7, Math.round(V[q + 4] * 64)); D.setUint8(e + 8, V[q + 5]); }
+    return { champ: C.buffer, zones: W.buffer, eau, cote, gc, tours, n: N, m: M, mv, mi: new Uint16Array(I).buffer, ni: I.length };
+  }
+
   // ---------- lecture d'un carreau ----------
-  function carreau(buf, complet) {
-    const v = new DataView(buf), nb = v.getUint16(4, true), np = v.getUint16(6, true), nm = v.getUint16(8, true), nr = v.getUint16(10, true); let o = 12; debut(); F = []; R = []; N = []; D = []; const sol = complet ? Sol() : null;
+  function carreau(buf, complet, est = 0) {
+    const v = new DataView(buf), nb = v.getUint16(4, true), np = v.getUint16(6, true), nm = v.getUint16(8, true), nr = v.getUint16(10, true); let o = 12; debut(); F = []; R = []; N = []; D = []; const sol = complet && buf.byteLength > 40 ? Sol() : null, bati = [], lieux = [], gene = []; aires = [];
     for (let i = 0; i < nb; i++) {
       const n = v.getUint8(o), kind = v.getUint8(o + 1), et = v.getUint8(o + 2), style = v.getUint8(o + 3), teinte = v.getUint8(o + 4), g = v.getUint8(o + 5), ns = v.getUint8(o + 6); o += 7;
       const P = []; for (let j = 0; j < n; j++) { P.push([v.getInt16(o, true) / 100, v.getInt16(o + 2, true) / 100]); o += 4; }
       const w = new Uint8Array(buf, o, n); o += n; const shops = ns ? [] : null; for (let j = 0; j < ns; j++) { shops.push([v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2)]); o += 3; }
+      { let ar = 0, cx = 0, cy = 0; for (let j = 0; j < n; j++) { const a = P[j], b = P[(j + 1) % n]; ar += a[0] * b[1] - b[0] * a[1]; cx += a[0] / n; cy += a[1] / n; } bati.push([cx, cy, Math.abs(ar) / 2]); }
+      if (complet && (ns || kind === 1 || kind === 3)) {
+        const mur0 = (j) => { const a = P[j], b = P[(j + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [a, (b[0] - a[0]) / l, (b[1] - a[1]) / l, l]; }, met = (j, q, t) => { const [a, ux, uy] = mur0(j); lieux.push(a[0] + ux * q, a[1] + uy * q, uy, -ux, t, (g * 31 + j * 7 + Math.round(q)) & 65535); };
+        for (let j = 0; j < ns; j++) { const l = mur0(shops[j][0])[3], nc = Math.max(1, Math.floor((l - 0.3) / C)), m = (l - nc * C) / 2, e = m < 0 ? l / C : 1; met(shops[j][0], Math.max(0, m) + (shops[j][1] + 0.5) * C * e, 0); }
+        if (kind === 1 || kind === 3) { let b = -1, bl = 0; for (let j = 0; j < n; j++) { const l = mur0(j)[3]; if ((w[j] & 3) === 0 && l > bl) { bl = l; b = j; } } if (b >= 0) met(b, bl / 2, kind === 1 ? 3 : 2); }
+      }
       batiment({ P, kind, et, style, teinte, g, w, shops }, complet, sol);
     }
-    for (let i = 0; i < np; i++) { const t = v.getUint8(o), x = v.getInt16(o + 1, true) / 100, y = v.getInt16(o + 3, true) / 100, r = v.getUint8(o + 5), g = v.getUint8(o + 6); o += 7; graine = g; if (t === 2) { const a = (r / 256) * 6.28318; auventStation(x, y, Math.cos(a), Math.sin(a), 8, 4.5, complet); } else if (t === 6) reservoir(x, y, r / 4, sol); else if (!complet) continue; else if (t === 3) lampadaire(x, y, r, sol); else if (t === 4) arbre(x, y, r, g, sol); else if (t === 5) palmier(x, y, r, g, sol); else etal(t, x, y, r, g, sol); }
+    for (let i = 0; i < np; i++) { const t = v.getUint8(o), x = v.getInt16(o + 1, true) / 100, y = v.getInt16(o + 3, true) / 100, r = v.getUint8(o + 5), g = v.getUint8(o + 6); o += 7; graine = g; if (t === 2) { const a = (r / 256) * 6.28318; auventStation(x, y, Math.cos(a), Math.sin(a), 8, 4.5, complet); } else if (t === 6) reservoir(x, y, r / 4, sol); else if (!complet) continue; else if (t === 3) { lampadaire(x, y, r, sol); gene.push(x, y); } else if (t === 4 || t === 5) { (t === 4 ? arbre : palmier)(x, y, r, g, sol); gene.push(x, y); } else { gene.push(x, y); etal(t, x, y, r, g, sol); const a = (r / 256) * 6.28318; lieux.push(x, y, -Math.sin(a), Math.cos(a), 1, (g * 37 + Math.round(x)) & 65535); } }
     const points = (n) => { const P = []; for (let j = 0; j < n; j++) { P.push([v.getInt16(o, true) / 100, v.getInt16(o + 2, true) / 100]); o += 4; } return P; };
     for (let i = 0; i < nm; i++) { const n = v.getUint8(o), kd = v.getUint8(o + 1), g = v.getUint8(o + 2); o += 3; const P = points(n); if (complet && kd !== 1) enceinte(P, kd, g); }
     const rues = []; for (let i = 0; i < nr; i++) { const n = v.getUint8(o), fl = v.getUint8(o + 1), vo = v.getUint8(o + 2), f2 = v.getUint8(o + 3), a = v.getUint32(o + 4, true), b = v.getUint32(o + 8, true); o += 12; rues.push({ cls: fl & 7, sens: (fl >> 3) & 1, terre: (fl >> 4) & 1, rond: (fl >> 5) & 1, feuA: (fl >> 6) & 1, feuB: fl >> 7, voies: vo, lien: f2 & 1, pont: (f2 >> 1) & 1, bouche: (f2 >> 2) & 1, a, b, P: points(n) }); }
+    const e8 = buf.byteLength - 8, o1 = e8 > 12 && v.getUint32(e8, true) === 0x314c4f53 ? e8 - v.getUint32(e8 + 4, true) : 0;   // section « SOL1 »
+    if (o1 && complet) for (let i = 0, n = v.getUint16(o1, true), q = o1 + 12; i < n; i++, q += 6) { const x = v.getInt16(q, true) / 100, y = v.getInt16(q + 2, true) / 100, a = (v.getUint8(q + 4) / 255) * 6.28318, b = v.getUint8(q + 5); pirogue(x, y, a, b >> 1, b & 1, sol); if (!(b & 1)) lieux.push(x, y, Math.cos(a), Math.sin(a), 4, (b * 53 + Math.round(x * 3)) & 65535); }
     const I = new Uint32Array(F.length + R.length + N.length + D.length); I.set(F, 0); I.set(R, F.length); I.set(N, F.length + R.length); I.set(D, F.length + R.length + N.length);
-    return { s: u8.slice(0, nv * 24).buffer, i: I.buffer, n: [F.length, R.length, N.length, D.length], sol: sol ? sol.image().buffer : null, nv, rues, larges: o + nr <= buf.byteLength ? new Uint8Array(buf.slice(o, o + nr)) : null };
+    const pres = o1 ? solPres(v, o1, complet, bati, est) : null;
+    return { pres, lieux: complet ? new Float32Array(lieux) : null, gene: complet ? new Float32Array(gene) : null, s: u8.slice(0, nv * 24).buffer, i: I.buffer, n: [F.length, R.length, N.length, D.length], sol: sol ? sol.image().buffer : null, nv, rues, larges: o + nr <= buf.byteLength ? new Uint8Array(buf.slice(o, o + nr)) : null };
   }
   return { carreau, TS, MSOL };
 })();
 // Le worker télécharge un carreau (gardé en mémoire du téléphone) et rend ses sommets, ses triangles et son image du sol.
 if (typeof self !== 'undefined' && typeof window === 'undefined') self.onmessage = async (e) => {
-  const { cle, url, complet } = e.data;
+  const { cle, url, complet, est } = e.data;
   try {
     let r; try { const c = await caches.open('shapshap-carte-v1'); r = await c.match(url); if (!r) { r = await fetch(url); if (r.ok) c.put(url, r.clone()).catch(() => {}); } } catch (_) { r = await fetch(url); }
     if (!r.ok) throw new Error('carreau ' + r.status);
     let b = await r.arrayBuffer(); const u = new Uint8Array(b, 0, 2); if (u[0] === 0x1f && u[1] === 0x8b) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    const t = performance.now(), o = VILLE_GEN.carreau(b, complet); o.ms = performance.now() - t; self.postMessage({ cle, complet, o }, [o.s, o.i, ...(o.sol ? [o.sol] : [])]);
+    const t = performance.now(), o = VILLE_GEN.carreau(b, complet, est); o.ms = performance.now() - t; self.postMessage({ cle, complet, o }, [o.s, o.i, ...(o.sol ? [o.sol] : []), ...(o.pres ? [o.pres.champ, o.pres.zones, o.pres.mv, o.pres.mi] : [])]);
   } catch (err) { self.postMessage({ cle, complet, err: String(err) }); }
 };
 /*@FIN-GEN-VILLE@*/
@@ -364,7 +462,7 @@ if (INAPP) setTimeout(() => { if (!assetsIn) { assetsIn = true; if (onAssets) { 
 function takeAsset(file, b64) {
   const bin = atob(b64), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  ASSETS[file] = URL.createObjectURL(new Blob([u8], { type: file.endsWith('.jpg') ? 'image/jpeg' : 'model/gltf-binary' }));
+  ASSETS[file] = URL.createObjectURL(new Blob([u8], { type: file.endsWith('.jpg') ? 'image/jpeg' : file.endsWith('.png') ? 'image/png' : 'model/gltf-binary' }));
 }
 const dakarHour = () => new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
 // Mode réaliste : fond sobre à peine sablé, ville en 3D, léger voile de chaleur.
@@ -397,7 +495,7 @@ const applyReal = () => {
     for (const k of Object.keys(SOBRE)) map.setConfigProperty('basemap', k, real ? SOBRE[k] : applyReal.def[k]);
     map.setConfigProperty('basemap', 'colorBuildings', real && !flat ? 'rgba(241, 232, 216, 0)' : '#EFE7DA');   // emprises plates de Mapbox : inutiles sous nos bâtiments
   } catch (_) {}
-  VILLE.regle({ actif: !flat && real, eco: disp.eco, circule: disp.voitures !== false });
+  VILLE.regle({ actif: !flat && real, reperes: !flat, eco: disp.eco, circule: disp.voitures !== false });
   applyFog();
 };
 /*@TRAFIC@*/
@@ -424,7 +522,10 @@ const TRAFIC = (() => {
     });
     CARR.set(cle, T); version++;
   }
-  function oublie(cle) { const T = CARR.get(cle); if (!T) return; for (const e of T) for (const n of [e.na, e.nb]) { n.E = n.E.filter((q) => q[0] !== e); if (!n.E.length) NO.delete(n.id); } CARR.delete(cle); version++; }
+  // Arbres, mâts et étals d'un carreau : on ne se gare pas dessus.
+  const GENE = new Map(); function gene(cle, x0, y0, e, P) { if (P) GENE.set(cle, { x0, y0, P: P.map((v, i) => (i & 1 ? y0 + v : x0 + v * e)) }); else GENE.delete(cle); version++; }
+  function encombre(x, y, fx, fy) { for (const g of GENE.values()) { if (Math.abs(g.x0 - x) > 262 || Math.abs(g.y0 - y) > 268) continue; for (let i = 0; i < g.P.length; i += 2) { const dx = g.P[i] - x, dy = g.P[i + 1] - y; if (dx < 4 && dx > -4 && dy < 4 && dy > -4 && Math.abs(dx * fx + dy * fy) < 2.9 && Math.abs(dx * fy - dy * fx) < 1.35) return true; } } return false; }
+  function oublie(cle) { GENE.delete(cle); const T = CARR.get(cle); if (!T) return; for (const e of T) for (const n of [e.na, e.nb]) { n.E = n.E.filter((q) => q[0] !== e); if (!n.E.length) NO.delete(n.id); } CARR.delete(cle); version++; }
   // Une file de circulation : le tronçon décalé vers la droite. d : +1 dans le sens du tracé, −1 à contresens ; k : 0 = file de droite.
   function file(e, d, k) {
     const c = d + '_' + k; if (e.V[c]) return e.V[c]; const P = d > 0 ? e.P : [...e.P].reverse(), n = e.voies, off = e.sens ? ((n - 1) / 2 - k) * F : (n - 1 - k) * F + (e.large ? borne(1.05, e.large * 0.46, 1.75) : 1.6), Q = [];
@@ -583,13 +684,13 @@ const TRAFIC = (() => {
     for (const L of CARR.values()) for (const e of L) {
       if (e.bouche || (e.cul && e.cul[1] && (e.sens || e.cul[0]))) continue; const p = e.P[e.P.length >> 1], d = hyp(p[0] - cx, p[1] - cy); if (d > R * 1.05 + e.L / 2) continue; if (e.L > 14) { const w = (e.L * DENS[e.cls] * e.voies * (e.sens ? 1 : 2)) / 1000; const g = w * (0.5 + 0.45 * e.cls); zone.push([e, w, g]); poids += w; choix += g; }      // les grands axes se remplissent d'abord
       const axe = e.sens ? ((e.voies - 1) / 2) * F : (e.voies - 1) * F + 1.6, mini = axe + (e.cls >= 2 ? 2.62 : 2.15);
-      if (e.cls >= 1 && e.cls <= 3 && e.L > 26 && e.large >= mini + 0.95 && !e.rond) for (const c of e.sens ? [1] : [1, -1]) { let g = e.h * (c > 0 ? 7 : 13) + 5; const b0 = Math.max(9, recul(e.na, e, 0) + 5), b1 = Math.max(9, recul(e.nb, e, 1) + 5); for (let s = b0; s < e.L - b1; s += 6.4) { g = (Math.imul(g, 1103515245) + 12345) >>> 0; if ((g >>> 8) % 100 > (e.cls === 1 ? 24 : 32)) continue; const q = ici(e, s, []), o = borne(mini, e.large - 1, mini + 0.5), t = IT[GARE[(g >>> 16) % GARE.length]]; if (t == null || presVoie(q[0] + q[3] * o * c, q[1] - q[2] * o * c, 7)) continue; const k = c * (1 - (((g >>> 20) % 9) - 4) * 0.008); P.push({ t, x: q[0] + q[3] * o * c, y: q[1] - q[2] * o * c, fx: q[2] * k, fy: q[3] * k, col: teinte(t, g >>> 12), f: 1, fixe: true, d }); } }
+      if (e.cls >= 1 && e.cls <= 3 && e.L > 26 && e.large >= mini + 0.95 && !e.rond) for (const c of e.sens ? [1] : [1, -1]) { let g = e.h * (c > 0 ? 7 : 13) + 5; const b0 = Math.max(9, recul(e.na, e, 0) + 5), b1 = Math.max(9, recul(e.nb, e, 1) + 5); for (let s = b0; s < e.L - b1; s += 6.4) { g = (Math.imul(g, 1103515245) + 12345) >>> 0; if ((g >>> 8) % 100 > (e.cls === 1 ? 24 : 32)) continue; const q = ici(e, s, []), o = borne(mini, e.large - 1, mini + 0.5), t = IT[GARE[(g >>> 16) % GARE.length]]; if (t == null || presVoie(q[0] + q[3] * o * c, q[1] - q[2] * o * c, 7) || encombre(q[0] + q[3] * o * c, q[1] - q[2] * o * c, q[2], q[3])) continue; const k = c * (1 - (((g >>> 20) % 9) - 4) * 0.008); P.push({ t, x: q[0] + q[3] * o * c, y: q[1] - q[2] * o * c, fx: q[2] * k, fy: q[3] * k, col: teinte(t, g >>> 12), f: 1, fixe: true, d }); } }
     }
     P.sort((a, b) => a.d - b.d); GAREES.push(...P.slice(0, 110)); zx = cx; zy = cy; vu = version;
   }
 
   return {
-    rues, oublie, couloirs, types(t) { T = t; IT = Object.fromEntries(t.map((q, i) => [q.nom, i])); }, noms: () => T.map((q) => q.nom), X, Y, lng: (x) => LNG0 + x / KX, lat: (y) => LAT0 + y / KY,
+    rues, gene, oublie, couloirs, types(t) { T = t; IT = Object.fromEntries(t.map((q, i) => [q.nom, i])); }, noms: () => T.map((q) => q.nom), X, Y, lng: (x) => LNG0 + x / KX, lat: (y) => LAT0 + y / KY,
     // Avance d'un pas : centre et rayon regardés, heure de Dakar, nombre maximal de véhicules, test « à l'écran », bus et trains.
     avance(dt, o) {
       if (!T) return; cx = X(o.lng); cy = Y(o.lat); R = o.rayon; visible = o.visible; rames = o.rames || []; if (hyp(cx - zx, cy - zy) > 50 || vu !== version) environs();
@@ -601,6 +702,281 @@ const TRAFIC = (() => {
   };
 })();
 /*@FIN-TRAFIC@*/
+/*@GENS@*/
+// Les voyageurs des quais, les portes des trains et les gens des rues. Aucune minuterie : chaque geste (arriver sur le quai, attendre, monter,
+// descendre, ouvrir et fermer les portes) est calculé à partir de l'heure et de l'horaire du train. On peut couper l'appli,
+// revenir, accélérer l'aperçu : tout retombe toujours juste.
+const GENS = (() => {
+  const hasard = (a, b = 0) => { let h = (Math.imul((a | 0) ^ 0x5bd1e995, 374761393) + Math.imul((b | 0) + 1, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+  const borne = (a, x, b) => Math.max(a, Math.min(b, x)), doux = (t) => { t = borne(0, t, 1); return t * t * (3 - 2 * t); };
+  // ---------- portes : moments d'un arrêt (en secondes ; k < 1 quand le temps est accéléré) ----------
+  const OUVRE = 1.1, DUREE = 1.7, FERME = 4.6, REFERME = 1.9, SIGNAL = 7.2;
+  const rythme = (arr, dep, ligne) => Math.min(1, (dep - arr) / (ligne === 'TER' ? 45000 : 19800));
+  function portes(now, arr, dep, ligne) {
+    if (now < arr || now > dep) return null; const k = rythme(arr, dep, ligne), a = (now - arr) / 1000 / k, d = (dep - now) / 1000 / k;
+    return { o: Math.min(doux((a - OUVRE) / DUREE), doux((d - (FERME - REFERME)) / REFERME)), lampe: d < SIGNAL && d > FERME - REFERME - 0.2 ? (Math.floor(d * 3.2) & 1 ? 1 : 0.25) : a > OUVRE - 0.4 && a < OUVRE + DUREE ? 0.8 : 0 };
+  }
+
+  // ---------- habits ----------
+  const lin = (h) => [1, 3, 5].map((i) => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+  const PEAUX = ['#4A2F22', '#5A3B29', '#6B4632', '#3E271D'].map(lin), HAUTS = ['#F4F4F1', '#E8E6E0', '#23272D', '#B8342B', '#2F6FA8', '#1F7F5C', '#E3B02C', '#7A8791', '#C96A2B', '#4B3B6B'].map(lin), BAS = ['#2F4468', '#24354F', '#3A3F46', '#1E2126', '#6B5B46', '#4F5B66'].map(lin), CHEMISES = ['#9DBBD6', '#E9EDF0', '#C7D3B8', '#D9B7A0', '#5E7FA3', '#F0E3C2'].map(lin);
+  const BOUBOUS = ['#EEF2F6', '#CFE0EF', '#E9DDBF', '#5B86B8', '#2F5E4E', '#7B5AA0', '#D8C79A', '#F4F1E8'].map(lin), WAX = [['#D9472B', '#F2B51C'], ['#1F6F8B', '#F4E3B2'], ['#E8A21C', '#7A2E1D'], ['#2E7D4F', '#F6D24A'], ['#6B2F7A', '#F29AB2'], ['#C2185B', '#FFD166'], ['#1D3F8F', '#F4F0E6'], ['#0F5E5A', '#F28C28']].map((p) => p.map(lin)), VIFS = ['#C8372D', '#F2C230', '#1F8A55', '#2C6FB0', '#E07B3A', '#B0486A', '#1C1F24'].map(lin), OR = lin('#C9A44A');
+  const pris = (L, r) => L[Math.min(L.length - 1, Math.floor(r * L.length))], TYPES = [['homme', 30], ['homme2', 16], ['boubou', 15], ['femme', 19], ['femme2', 15], ['ecolier', 5]];
+  function habille(g, voulu) {
+    let t = hasard(g, 71) * 100, nom = voulu || 'homme'; if (!voulu) for (const [n, p] of TYPES) if ((t -= p) <= 0) { nom = n; break; } const r = (i) => hasard(g, 72 + i), w = pris(WAX, r(1)), peau = pris(PEAUX, r(2));
+    const h = nom === 'homme' ? [pris(HAUTS, r(3)), pris(BAS, r(4)), pris(VIFS, r(5)), 0] : nom === 'homme2' ? [pris(CHEMISES, r(3)), pris(BAS, r(4)), pris(VIFS, r(5)), 0] : nom === 'boubou' ? [pris(BOUBOUS, r(3)), pris(BOUBOUS, r(3)), OR, 0] : nom === 'femme' ? [w[0], w[0], w[1], r(6) < 0.8 ? 1 : 0] : nom === 'femme2' ? [r(6) < 0.5 ? w[1] : pris(HAUTS, r(3)), w[0], w[1], 2] : [HAUTS[0], pris(BAS, r(4)), pris(VIFS, r(5)), 0];
+    return { nom, peau, haut: h[0], bas: h[1], accent: h[2], motif: h[3], taille: (nom === 'ecolier' ? 0.9 : 0.95) + r(7) * 0.11 };
+  }
+
+  // ---------- chemins : points [x, q, h] dans le repère du quai (x : sens de marche, q : depuis le bord, h : hauteur) ----------
+  function chemin(P) { const C = [0]; for (let i = 1; i < P.length; i++) C.push(C[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]) + 1e-4); return { P, C, L: C[C.length - 1] }; }
+  function sur({ P, C, L }, s, o) { s = borne(0, s, L); let i = 1; while (i < C.length - 1 && C[i] < s) i++; const d = C[i] - C[i - 1], t = (s - C[i - 1]) / d, a = P[i - 1], b = P[i]; o.x = a[0] + (b[0] - a[0]) * t; o.q = a[1] + (b[1] - a[1]) * t; o.h = a[2] + (b[2] - a[2]) * t; o.dx = (b[0] - a[0]) / d; o.dq = (b[1] - a[1]) / d; const r = 0.35; if (i < P.length - 1 && C[i] - s < r) { const c = P[i + 1], e = C[i + 1] - C[i], w = 0.5 * (1 - (C[i] - s) / r); o.dx += ((c[0] - b[0]) / e - o.dx) * w; o.dq += ((c[1] - b[1]) / e - o.dq) * w; } else if (i > 1 && s - C[i - 1] < r) { const c = P[i - 2], e = C[i - 1] - C[i - 2], w = 0.5 * (1 - (s - C[i - 1]) / r); o.dx += ((a[0] - c[0]) / e - o.dx) * w; o.dq += ((a[1] - c[1]) / e - o.dq) * w; } return o; }
+
+  // ---------- les quais ----------
+  // { cle, ligne, o: [x, y] bord du quai au milieu du train, e: sens de marche, n: vers l'intérieur du quai, h, x0, x1, portes: [x…],
+  //   acces: [[…points, du dehors vers le quai]…], attente: [q0, q1], passages: [x…] ou null (ouvertures dans les vitres du BRT), monde }
+  const Q = new Map();
+  const vers = (q, x, dehors) => { let b = null, d = 1e9; for (const p of q.passages) { const e = Math.abs(p - x); if (e < d) { d = e; b = p; } } return b; };
+  // Tous les gestes des voyageurs d'un train : ceux qui montent (depuis le train précédent) et ceux qui descendent.
+  function foule(q, ev) {
+    const { arr, dep, avant } = ev, G = (Math.floor(arr / 60000) % 100000) * 97 + q.graine, k = rythme(arr, dep, q.ligne), L = [], nP = q.portes.length, long = dep - arr > 90000, heure = (new Date(arr).getUTCHours() + new Date(arr).getUTCMinutes() / 60) % 24;
+    const pointe = heure < 5.5 ? 0.25 : heure < 9.5 ? 1.35 : heure < 16 ? 0.85 : heure < 20 ? 1.4 : 0.55, base = (q.ligne === 'TER' ? 17 : 13) * q.monde * pointe, sec = 1000 * k, descendus = new Array(nP).fill(0), montes = new Array(nP).fill(0);
+    // descente
+    const nD = q.depart ? 0 : Math.round(base * (q.arrivee ? 1.9 : 0.75) * (0.7 + 0.6 * hasard(G, 1)));
+    for (let i = 0; i < nD; i++) {
+      const g = G + 5000 + i * 13, r = (j) => hasard(g, j), j = i % nP, m = descendus[j]++, v = (1.05 + 0.5 * r(1)) / k, a = q.acces[Math.floor(r(2) * q.acces.length)], x = q.portes[j] + (r(3) - 0.5) * 0.5, voie = q.attente[0] + (q.attente[1] - q.attente[0]) * (0.25 + 0.75 * r(4)), P = [[x, -0.75, q.h], [x, 0.35, q.h]];
+      if (q.passages) { const p = vers(q, x) + (r(5) - 0.5) * 1.4; P.push([p, 0.32, q.h]); P.push([p, voie, q.h]); } else P.push([x + Math.sign(a[a.length - 1][0] - x) * 0.8, voie, q.h]);
+      const fin = [...a].reverse(); fin[0] = [fin[0][0], voie * 0.5 + fin[0][1] * 0.5, fin[0][2]]; const c = chemin([...P, ...fin]), t0 = arr + (OUVRE + DUREE * 0.75 + 0.1 + m * 0.72 + r(6) * 0.25) * sec; L.push({ ...habille(g), S: [{ t0, t1: t0 + (c.L / v) * 1000, c }] });
+    }
+    // montée
+    const nM = q.arrivee ? 0 : Math.round(base * (long ? 1.7 : 1) * (0.7 + 0.6 * hasard(G, 2)));
+    for (let i = 0; i < nM; i++) {
+      const g = G + i * 17, r = (j) => hasard(g, 20 + j), j = Math.floor(r(1) * nP), v = (1.05 + 0.45 * r(2)) / k, a = q.acces[Math.floor(r(3) * q.acces.length)], xp = q.portes[j], m = montes[j], cote = m & 1 ? 1 : -1;
+      const xs = q.passages ? vers(q, xp) + (r(4) - 0.5) * 2 : borne(q.x0 + 2, xp + (r(4) - 0.5) * 6.5, q.x1 - 2), qs = q.attente[0] + (q.attente[1] - q.attente[0]) * r(5), entree = chemin([...a, [xs, qs, q.h]]), dA = (entree.L / v) * 1000, regard = r(6) < 0.62 ? [(r(7) - 0.5) * 0.9, -1] : [r(7) < 0.5 ? 1 : -1, (r(8) - 0.5) * 1.6];
+      if (long && r(9) > 0.25) {   // le train attend, portes ouvertes : on vient de l'entrée et on monte directement
+        const tB = arr + (OUVRE + DUREE + 1.5) * sec + r(10) * (dep - arr - 16 * sec), c = chemin([...a, [xp + (r(4) - 0.5) * 3, qs, q.h], [xp + (r(5) - 0.5) * 0.5, 0.4, q.h], [xp + (r(5) - 0.5) * 0.4, -0.75, q.h]]); L.push({ ...habille(g), S: [{ t0: tB - (c.L / v) * 1000, t1: tB, c }] }); continue;
+      }
+      const tB = arr + (OUVRE + DUREE + 0.5 + descendus[j] * 0.72 + m * 0.92) * sec; if (tB > dep - (FERME + 0.5) * sec) continue; montes[j]++;
+      const file = [xp + cote * (0.95 + 0.5 * (m >> 1)), 0.42 + 0.22 * (m >> 1), q.h], approche = q.passages ? chemin([[xs, qs, q.h], [vers(q, xp) + (r(4) - 0.5) * 1.2, 0.34, q.h], file]) : chemin([[xs, qs, q.h], file]), dQ = (approche.L / v) * 1000, monte = chemin([file, [xp + cote * 0.12, 0.18, q.h], [xp + cote * 0.1, -0.75, q.h]]), dB = (monte.L / v) * 1000, tQ = Math.min(arr + (r(11) * 3.2 - 1.6) * sec, tB - dB - dQ);
+      const tA = Math.min(tQ - 2500 * k, avant + (arr - avant) * (0.03 + 0.94 * r(12)));
+      L.push({ ...habille(g), S: [{ t0: tA - dA, t1: tA, c: entree }, { t0: tA, t1: tQ, p: [xs, qs, q.h], regard }, { t0: tQ, t1: tQ + dQ, c: approche }, { t0: tQ + dQ, t1: tB - dB, p: file, regard: [-cote * 0.35, -1] }, { t0: tB - dB, t1: tB, c: monte }] });
+    }
+    for (const p of L) { p.g = hasard(p.taille * 1e6 | 0, p.nom.length); p.deb = p.S[0].t0; p.fin = p.S[p.S.length - 1].t1; }
+    return L;
+  }
+  // Les passages connus à un quai : celui du train à quai ou en approche, et le précédent, dont les voyageurs marchent encore
+  // vers la sortie. Le même passage peut nous revenir avec une heure un peu corrigée : il est alors recalculé.
+  function passage(cle, ev, now) {
+    const q = Q.get(cle); if (!q) return; const E = q.ev || (q.ev = []), k = rythme(ev.arr, ev.dep, q.ligne), deja = E.find((e) => Math.abs(e.arr - ev.arr) < 50000 * k);
+    const avant = Math.max(ev.avant ?? ev.arr - 480000 * k, ...E.filter((e) => e !== deja && e.arr < ev.arr - 1000).map((e) => e.dep));
+    if (deja) { if (Math.abs(deja.arr - ev.arr) < 1500 * k && Math.abs(deja.dep - ev.dep) < 1500 * k) return; Object.assign(deja, { arr: ev.arr, dep: ev.dep, avant: ev.avant == null ? deja.avant : avant }); deja.gens = foule(q, deja); }
+    else { const e = { arr: ev.arr, dep: ev.dep, avant }; e.gens = foule(q, e); E.push(e); }
+    q.ev = E.filter((e) => e.dep > now - 130000).sort((a, b) => a.arr - b.arr);
+  }
+
+  // ---------- à l'écran, maintenant ----------
+  const O = {};
+  // Remplit L avec les personnes visibles : place (mètres de la carte), hauteur, direction, pas, habits.
+  function liste(now, proche, L, moitie) {
+    for (const q of Q.values()) {
+      if (!proche(q)) continue;
+      for (const ev of q.ev || []) {
+        for (const p of ev.gens) {
+          if (now < p.deb || now > p.fin || (moitie && p.g > 0.5)) continue; let s = p.S[0]; for (const u of p.S) if (now >= u.t0) s = u; let pas = 0, amp = 0;
+          if (s.c) { const t = borne(0, (now - s.t0) / Math.max(1, s.t1 - s.t0), 1), d = t * s.c.L; sur(s.c, d, O); pas = d; const v = (s.c.L / Math.max(1, s.t1 - s.t0)) * 1000; amp = Math.min(1, v / 1.1) * Math.min(1, (now - s.t0) / 250) * Math.min(1, (s.t1 - now) / 250 + (s === p.S[p.S.length - 1] ? 1 : 0)); }
+          else { O.x = s.p[0]; O.q = s.p[1]; O.h = s.p[2]; O.dx = s.regard[0]; O.dq = s.regard[1]; const e = Math.sin(now / 2600 + p.g * 40) * 0.13; O.dx += e * O.dq; O.dq -= e * O.dx; }
+          const l = Math.hypot(O.dx, O.dq) || 1, dx = O.dx / l, dq = O.dq / l; L.push({ p, x: q.o[0] + q.e[0] * O.x + q.n[0] * O.q, y: q.o[1] + q.e[1] * O.x + q.n[1] * O.q, h: O.h, fx: q.e[0] * dx + q.n[0] * dq, fy: q.e[1] * dx + q.n[1] * dq, pas, amp, f: Math.min(1, (now - p.deb) / 400) });
+        }
+      }
+    }
+    return L;
+  }
+  // ---------- les gens des rues ----------
+  // Chacun fait le tour de son pâté de maisons (scripts/decor/sols.py), ralentit, marche parfois à deux ; d'autres sortent d'une
+  // boutique, tiennent un étal, vont à la mosquée aux heures de prière ou à l'école. Là aussi, tout vient de l'heure.
+  const RUES = new Map(), TAU = 2 * Math.PI, FOULEE = (TAU / 4.6) * 16;
+  const VIE = [[0, 0.03], [4.5, 0.02], [5.8, 0.20], [7, 0.80], [9, 0.92], [12.5, 1], [14, 0.74], [16, 0.88], [18, 1.1], [19.8, 0.85], [21.5, 0.45], [23, 0.12], [24, 0.03]], PRIERES = [6.2, 14, 16.9, 18.95, 20], ECOLE = [[7.55, 8.05], [10, 10.4], [12.9, 13.3], [15, 15.3], [16.95, 17.35]];
+  const heure = (ms) => (ms / 3600000) % 24, vie = (h) => { let i = 1; while (i < VIE.length - 1 && VIE[i][0] < h) i++; const [a, u] = VIE[i - 1], [b, v] = VIE[i]; return u + ((v - u) * (h - a)) / (b - a); };
+  // x0, y0 : centre du carreau en mètres de la circulation ; e : écart d'échelle vers l'est
+  function rue(cle, x0, y0, e, tours, lieux) {
+    const T = (tours || []).map(({ P, n }, i) => {
+      const m = P.length / 2, X = new Float64Array(m + 1), Y = new Float64Array(m + 1), K = new Float64Array(m + 1); let ax = 1e9, bx = -1e9, ay = 1e9, by = -1e9;
+      for (let j = 0; j <= m; j++) { const k = (j % m) * 2; X[j] = x0 + P[k] * e; Y[j] = y0 + P[k + 1]; if (j) K[j] = K[j - 1] + Math.max(0.01, Math.hypot(X[j] - X[j - 1], Y[j] - Y[j - 1])); ax = Math.min(ax, X[j]); bx = Math.max(bx, X[j]); ay = Math.min(ay, Y[j]); by = Math.max(by, Y[j]); }
+      return { X, Y, K, L: K[m], n, cx: (ax + bx) / 2, cy: (ay + by) / 2, r: Math.hypot(bx - ax, by - ay) / 2, g: (Math.round(ax * 7) * 31 + Math.round(ay * 7) + i) | 0 };
+    }), l = []; for (let i = 0; lieux && i < lieux.length; i += 6) l.push({ x: x0 + lieux[i] * e, y: y0 + lieux[i + 1], nx: lieux[i + 2], ny: lieux[i + 3], t: lieux[i + 4], g: (lieux[i + 5] * 131 + Math.round(lieux[i] * 3)) | 0 });
+    RUES.set(cle, { x: x0, y: y0, T, l });
+  }
+  const peuple = (r) => Array.from({ length: r.n }, (_, i) => {
+    const a = i & 1 && hasard(r.g + i, 9) < 0.42 ? i - 1 : i, q = (k) => hasard(r.g * 3 + a * 101, 200 + k), duo = a !== i || (i + 1 < r.n && !(i & 1) && hasard(r.g + i + 1, 9) < 0.42), T = 45 + 60 * q(3);
+    return { ...habille(r.g * 5 + i * 19), g: q(1), seuil: q(2) * 1.05, w: TAU / T, phi: q(4) * TAU, k: 0.35 + 0.3 * q(5), v: 0.92 + 0.42 * q(6), sens: q(7) < 0.5 ? -1 : 1, s0: q(8) * r.L, e: 0.12 + q(9) * 0.45 + (duo ? (a !== i ? 0.30 : -0.30) : 0), i: 1 };   // e : écart vers les maisons, jamais vers les voitures garées
+  });
+  const pousse = (L, p, x, y, fx, fy, pas, amp, f) => { const l = Math.hypot(fx, fy) || 1; L.push({ p, x, y, h: 0, fx: fx / l, fy: fy / l, pas: pas % FOULEE, amp, f }); };
+  // va de A à B entre t0 et t1, attend, repart entre t2 et t3 ; surgit = apparaît au bout du chemin plutôt que d'une porte
+  function visite(L, p, now, A, B, face, t0, t1, t2, t3, surgit) {
+    if (now < t0 || now > t3) return; const u = now < t1 ? (now - t0) / (t1 - t0) : now > t2 ? 1 - (now - t2) / (t3 - t2) : 1, d = Math.hypot(B[0] - A[0], B[1] - A[1]), marche = now < t1 || now > t2, s = now > t2 ? -1 : 1, f = surgit ? Math.min(1, (now - t0) / 500, (t3 - now) / 500) : 1, bal = Math.sin(now / 2300 + p.g * 40) * 0.16;
+    pousse(L, p, A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, marche ? (B[0] - A[0]) * s : face[0] + bal * face[1], marche ? (B[1] - A[1]) * s : face[1] - bal * face[0], u * d, marche ? Math.min(1, (now - (s > 0 ? t0 : t2)) / 250, ((s > 0 ? t1 : t3) - now) / 250 + (s > 0 ? 0 : 1)) : 0, f);
+  }
+  const qui = new Map(), gens1 = (g, nom) => { let p = qui.get(g); if (!p) { if (qui.size > 1500) qui.clear(); p = { ...habille(g, nom), g: hasard(g, 3) }; qui.set(g, p); } return p; };
+  // Remplit L avec les gens visibles à moins de `rayon` mètres du point regardé.
+  function pietons(now, ox, oy, rayon, L, moitie, garees = []) {
+    const t = now / 1000, h = heure(now), dedans = new Map(), present = (k) => { let v = dedans.get(k); if (v == null) dedans.set(k, (v = vie(heure(k * 600000)))); return v; }, vendredi = new Date(now).getUTCDay() === 5, v0 = vie(h);
+    for (const R of RUES.values()) {
+      if (Math.abs(R.x - ox) > rayon + 330 || Math.abs(R.y - oy) > rayon + 330) continue;
+      for (const r of R.T) {
+        if (Math.hypot(r.cx - ox, r.cy - oy) > rayon + r.r) continue;
+        for (const p of r.G || (r.G = peuple(r))) {
+          if (moitie && p.g > 0.5) continue; const tt = now + p.g * 600000, k = Math.floor(tt / 600000), a = p.seuil < present(k), b = p.seuil < present(k - 1); if (!a && !b) continue; const dt = (tt - k * 600000) / 600, f = a && b ? 1 : a ? Math.min(1, dt) : 1 - dt; if (f <= 0.02) continue;
+          const an = p.w * t + p.phi, u = p.v * (t + (p.k / p.w) * Math.sin(an)), vit = p.v * (1 + p.k * Math.cos(an)), K = r.K, X = r.X, Y = r.Y, n = K.length - 1; let s = (p.s0 + p.sens * u) % r.L; if (s < 0) s += r.L; let i = Math.min(p.i, n); while (i < n && K[i] < s) i++; while (i > 1 && K[i - 1] > s) i--; p.i = i;
+          const l = K[i] - K[i - 1], q = (s - K[i - 1]) / l; let dx = (X[i] - X[i - 1]) / l, dy = (Y[i] - Y[i - 1]) / l; const av = s - K[i - 1], ap = K[i] - s, c = 0.6; if (av < c || ap < c) { const j = av < ap ? (i > 1 ? i - 1 : n) : i < n ? i + 1 : 1, m = K[j] - K[j - 1], w = 0.5 * (1 - Math.min(av, ap) / c); dx += ((X[j] - X[j - 1]) / m - dx) * w; dy += ((Y[j] - Y[j - 1]) / m - dy) * w; }
+          let x = X[i - 1] + (X[i] - X[i - 1]) * q - dy * p.e, y = Y[i - 1] + (Y[i] - Y[i - 1]) * q + dx * p.e;
+          // une voiture garée sur le chemin : on passe du côté des maisons (ou de la rue si on y est déjà)
+          for (const g of garees) { const ex = x - g.x, ey = y - g.y; if (ex > 5 || ex < -5 || ey > 5 || ey < -5) continue; const lo = Math.abs(ex * g.fx + ey * g.fy) - 2.3, w = lo < 0 ? 1 : lo > 1.6 ? 0 : 1 - lo / 1.6; if (!w) continue; const c = ey * dx - ex * dy; if (c > -0.7 && c < 1.3) { const d = (1.3 - c) * w * w * (3 - 2 * w); x -= dy * d; y += dx * d; } else if (c <= -0.7 && c > -1.35) { const d = (1.35 + c) * w * w * (3 - 2 * w); x += dy * d; y -= dx * d; } }
+          pousse(L, p, x, y, dx * p.sens, dy * p.sens, u, Math.min(1, vit / 1.05), f);
+        }
+      }
+      if (rayon > 0) for (const o of R.l) {
+        if (Math.hypot(o.x - ox, o.y - oy) > Math.min(rayon, 170)) continue; const { nx, ny, g } = o, place = (a, b) => [o.x + nx * a - ny * b, o.y + ny * a + nx * b];
+        if (o.t === 1 && h > 6.8 && h < 21.6 && v0 > hasard(g, 4) * 0.5) { const p = gens1(g + 1, hasard(g, 5) < 0.8 ? 'femme' : 'femme2'), b = Math.sin(now / 2700 + p.g * 30) * 0.3; pousse(L, p, ...place(-0.78, (p.g - 0.5) * 0.5), nx - ny * b, ny + nx * b, 0, 0, 1); }   // la marchande derrière son étal
+        if (o.t === 4 && h > 5.5 && h < 20 && hasard(g, 25) < (h < 11 || h > 15.5 ? 0.42 : 0.2) * (moitie ? 0.5 : 1)) { const p = gens1(g + 2, hasard(g, 26) < 0.7 ? 'homme' : 'homme2'), c = hasard(g, 27) < 0.5 ? -1 : 1, b = Math.sin(now / 2500 + p.g * 30) * 0.4; pousse(L, p, ...place((hasard(g, 28) - 0.5) * 5, c * (1.35 + 0.4 * p.g)), ny * c + nx * b, -nx * c + ny * b, 0, 0, 1); }   // un pêcheur près de sa pirogue
+        if (o.t < 2) for (let j = 0; j < (moitie ? 1 : o.t ? 3 : 2); j++) {
+          const T = 70000 + 80000 * hasard(g + j, 6), tt = now + hasard(g + j, 7) * T, k = Math.floor(tt / T), t0 = now - (tt - k * T), gg = (g * 7 + j * 911 + (k % 9973) * 37) | 0; if (hasard(gg, 8) > (o.t ? 0.62 : 0.40) * v0) continue; const p = gens1(gg), e = (hasard(gg, 10) - 0.5) * 2.4;
+          if (o.t) { const B = place(1.0 + 0.4 * p.g, (j - 1) * 0.72 + e * 0.1), A = place(3 + 4 * hasard(gg, 11), (hasard(gg, 12) < 0.5 ? -1 : 1) * (7 + 5 * hasard(gg, 13))), d = Math.hypot(B[0] - A[0], B[1] - A[1]) * 850; visite(L, p, now, A, B, [-nx, -ny], t0, t0 + d, t0 + T * 0.72, t0 + T * 0.72 + d, true); }
+          else { const B = place(0.9 + 1.2 * p.g, e), A = place(-0.7, 0), d = Math.hypot(B[0] - A[0], B[1] - A[1]) * 900; visite(L, p, now, A, B, hasard(gg, 14) < 0.5 ? [-nx, -ny] : [-ny * Math.sign(-e || 1), nx * Math.sign(-e || 1)], t0, t0 + d, t0 + T * 0.8, t0 + T * 0.8 + d, false); }
+        }
+        else if (o.t === 3) for (let i = 0; i < PRIERES.length; i++) {   // on arrive dans le quart d'heure qui précède la prière, on ressort après
+          const dh = (h - PRIERES[i]) * 60; if (dh < -16 || dh > 22) continue; const jour = Math.floor(now / 86400000) % 1000, N = (moitie ? 7 : 16) * (vendredi && i === 1 ? 2.2 : 1);
+          for (let j = 0; j < N; j++) { const gg = (g * 11 + i * 77 + j * 13 + jour * 1009) | 0, p = gens1(gg, hasard(gg, 15) < 0.72 ? 'boubou' : 'homme'), z = now - dh * 60000, w = (hasard(gg, 16) - 0.5) * 2.3, D = 11 + 7 * hasard(gg, 17), A = place(Math.cos(w) * D, Math.sin(w) * D), B = place(-0.8, (p.g - 0.5) * 1.2), d = D * 830, a = z - (15 - 14 * Math.sqrt(hasard(gg, 18))) * 60000, b = z + (11 + 6 * hasard(gg, 19)) * 60000; if (now < a + d) visite(L, p, now, A, B, [-nx, -ny], a, a + d, a + d, a + d, true); else visite(L, p, now, B, A, [nx, ny], b, b + d, b + d, b + d + 1, false); }
+        }
+        else if (o.t === 2 && now % 604800000 > 0) { const c = ECOLE.find(([a, b]) => h > a && h < b), jour = new Date(now).getUTCDay(); if (c && jour > 0 && jour < 6) for (let j = 0; j < (moitie ? 5 : 11); j++) { const gg = (g * 13 + j * 29) | 0, p = gens1(gg, 'ecolier'), a = hasard(gg, 20) * TAU, D = 1.4 + 3.6 * hasard(gg, 21), B = place(D, (hasard(gg, 22) - 0.5) * 9), z = now - (h - c[0]) * 3600000 + hasard(gg, 23) * 240000, fin = now + (c[1] - h) * 3600000 - hasard(gg, 24) * 240000, A = place(-0.8, 0), d = Math.hypot(B[0] - A[0], B[1] - A[1]) * 700; visite(L, p, now, A, B, [Math.cos(a), Math.sin(a)], z, z + d, fin - d, fin, false); } }
+      }
+    }
+    return L;
+  }
+
+  return { rue, oublie: (k) => RUES.delete(k), pietons, portes, passage, liste, quai(q) { q.graine = [...q.cle].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7) & 0xffffff; Q.set(q.cle, q); }, quais: () => Q, habille, hasard, rythme };
+})();
+/*@FIN-GENS@*/
+/*@SOL@*/
+// Le sol de Dakar vu de près : sable, bitume, pavés, trottoirs, herbe, cultures, marquages. Il apparaît quand on s'approche
+// et s'efface au loin et en vue plate : la carte claire reste dessous. Les distances et les zones de chaque carreau viennent du
+// worker (carte/gen-ville.js, solPres), les matières de scripts/decor/sols-images.py, les données de scripts/decor/sols.py.
+const SOL = (() => {
+  const VS = `#version 300 es
+precision highp float; const vec2 K[4] = vec2[4](vec2(-1., -1.), vec2(1., -1.), vec2(-1., 1.), vec2(1., 1.)); uniform mat4 u_m; uniform vec2 u_demi, u_org; out vec2 v_p, v_g;
+void main() { v_p = K[gl_VertexID] * u_demi; v_g = v_p + u_org; gl_Position = u_m * vec4(v_p, 0., 1.); }`;
+  const LUMIERE = `
+uniform vec3 u_ciel, u_soleil, u_dir, u_rue, u_brume; uniform float u_nuit, u_fondu, u_pale; uniform highp vec2 u_voile, u_portee; uniform highp vec3 u_cam;
+vec4 rendu(vec3 a, float lueur, highp vec2 p, float k) {
+  vec3 c = a * (u_ciel + u_soleil * u_dir.z + u_rue * .4 * (.55 + 5. * lueur)); c = mix(c, vec3(dot(c, vec3(.33))) * .5 + .42 * (1. - .8 * u_nuit), u_pale);
+  highp float d = distance(vec3(p, 0.), u_cam); float f = 1. - exp(-max(0., (d - u_voile.x) / u_voile.y) * 6.); f = min(1., f * f * f);
+  k *= u_fondu * (1. - smoothstep(u_portee.x, u_portee.y, distance(p, u_cam.xy))); return vec4(mix(pow(clamp(c, 0., 1.), vec3(1. / 2.2)), u_brume, f) * k, k);
+}`;
+  // Tout près, les matières ; plus loin (un pixel vaut plus de 30 cm) leur couleur moyenne, sans lire les images : même aspect, moitié moins de travail.
+  // Quand rien ne transparaît (carreau proche, sans eau), une variante opaque : la carte graphique saute alors tout ce qui est caché dessous.
+  const FS = (plein) => `#version 300 es
+${plein ? '#define PLEIN\n' : ''}precision mediump float; precision mediump sampler2DArray; precision mediump sampler2D; in highp vec2 v_p, v_g; out vec4 o;
+uniform sampler2D u_champ, u_zones, u_bruit, u_i, u_cote; uniform sampler2DArray u_mat; uniform highp vec2 u_est; uniform vec3 u_moy[5]; uniform highp float u_t;` + LUMIERE + `
+void main() {
+  highp vec2 uv = v_p / 512. + .5; vec4 z = texture(u_zones, uv);
+  vec4 c = texture(u_champ, uv); highp vec2 gx = dFdx(v_g), gy = dFdy(v_g); float px = max(length(gx), length(gy)), aa = clamp(px * .75, .035, 3.), fin = 1. - smoothstep(.17, .34, px); bool net = fin > 0.;
+  vec3 b1 = texture(u_bruit, v_g / 96.).rgb, b2 = px < .8 ? textureGrad(u_bruit, v_g / 12., gx / 12., gy / 12.).rgb : vec3(.5);
+  vec4 mer = vec4(0.); float w = 0., eau = 1.;
+#ifndef PLEIN
+  // la mer : turquoise près du bord, rouleaux qui avancent vers la plage, écume qui va et vient ; au large et sur les lacs, la carte suffit
+  if (z.a < .62) {
+    float dm = texture(u_cote, (v_p / 16. + 16.5) / 33.).r * 255. - 32.; if (dm < -5.) { if (z.a < .3) discard; eau = smoothstep(.40, .52, z.a); }
+    else {
+      float seuil = .45 + .085 * sin(u_t * .62 + b1.r * 15.) * smoothstep(30., 6., dm); w = 1. - smoothstep(seuil - .02, seuil + .03, z.a);
+      if (w > 0.) {
+        float r1 = texture(u_bruit, v_g / 24. + u_t * vec2(.011, .007)).g, r2 = texture(u_bruit, v_g / 9.6 - u_t * vec2(.016, -.010)).r, d = max(0., dm) + (r1 - .5) * 5., f = fract(d / 17. + u_t / 7.5 + (b1.g - .5) * 1.8), cr = smoothstep(0., .05, f) * (1. - smoothstep(.05, .36, f));
+        float ec = clamp(cr * smoothstep(48., 9., d) * smoothstep(.46, .78, r2 * .62 + r1 * .50 + smoothstep(20., 3., d) * .20), 0., 1.); ec = max(ec, (1. - smoothstep(.015, .16, seuil - z.a)) * smoothstep(.22, .55, r2 + .12)); ec *= 1. - smoothstep(.5, 1.6, px) * .5;
+        float te = .66 * (1. - smoothstep(2., 120., dm + (r1 - .5) * 40.)) + .07 * smoothstep(.55, .85, r2) * (1. - smoothstep(60., 165., dm)), k = 1. - (1. - te) * (1. - ec * .9); mer = rendu(mix(mix(vec3(.10, .40, .43), vec3(.24, .52, .50), smoothstep(26., 2., dm)), vec3(.93, .95, .94), ec * .9 / max(k, .001)), 0., v_p, k);
+        if (w > .99) { if (k < .004) discard; o = mer; return; }
+      }
+    }
+  }
+#endif
+  // le sable : pâle sur la côte, plus rouge vers Rufisque et Diamniadio ; deux échelles pour ne pas voir la répétition
+  float est = clamp(u_est.x + v_p.x * u_est.y, 0., 1.), rg = z.b < .5 ? mix(0., .22 + .5 * est, z.b * 2.) : mix(.22 + .5 * est, 1., z.b * 2. - 1.); rg = clamp(rg + (b1.r - .5) * .34, 0., 1.);
+  vec3 s = u_moy[0]; if (net) { float q = smoothstep(.42, .58, b1.g); vec3 t = q < 1. ? textureGrad(u_mat, vec3(v_g / 6., 0.), gx / 6., gy / 6.).rgb : vec3(0.); if (q > 0.) t = mix(t, textureGrad(u_mat, vec3(v_g.yx * (7. / 96.), 0.), gx.yx * (7. / 96.), gy.yx * (7. / 96.)).rgb, q); s = mix(s, t, fin); }
+  vec3 a = s * mix(mix(vec3(1.00, .97, .92), vec3(.88, .79, .67), min(1., rg * 2.)), vec3(.76, .54, .39), max(0., rg * 2. - 1.)) * (.90 + .20 * b1.b);
+  // pistes : sable tassé, ornières
+  float cx = c.b * 8., piste = 1. - smoothstep(1.7, 2.9, cx + (b2.g - .5) * 1.7), orn = piste * (1. - smoothstep(.16, .46, abs(cx - .95 + (b2.b - .5) * .3))) * smoothstep(.25, .6, b1.g + .25); a *= 1. - piste * .055 - orn * .10;
+  // végétation : l'herbe sèche commence par les creux
+  float veg = min(z.r / .86, 1.) * (1. - piste * .9), cult = smoothstep(.90, .96, z.r);
+  if (veg > .04) { vec4 h = vec4(u_moy[3], .5); if (net) h = mix(h, textureGrad(u_mat, vec3(v_g / 6., 3.), gx / 6., gy / 6.), fin); float k = smoothstep(0., .22, veg * 1.25 - (1. - h.a) * .62 - (b1.g - .35) * .55 - .10); a = mix(a, h.rgb * mix(vec3(1.10, 1.02, .80), vec3(.86, 1.02, .70), smoothstep(.45, .9, veg)) * (.86 + .28 * b1.r), k * (.55 + .45 * veg)); }
+  if (cult > .01) { vec3 h = u_moy[4]; if (px < .5) { bool t = b1.b > .5; h = textureGrad(u_mat, vec3((t ? v_g : v_g.yx) / 8., 4.), (t ? gx : gx.yx) / 8., (t ? gy : gy.yx) / 8.).rgb; } a = mix(a, h * (.85 + .3 * b1.g), cult); }
+  // places pavées, parkings
+  float dur = smoothstep(.22, .30, z.g), park = smoothstep(.70, .80, z.g), dr = c.r * 16. - 8., dt = c.g * 16. - 8.;
+  if (dr > -1.4 || dt > -3.2 || dur > .01) {
+    vec4 bi = vec4(u_moy[1], .5); vec3 pv = u_moy[2]; bool bit = dr > -1.4 && c.a < .9 || park > .01; if (net) { if (bit) { float q = smoothstep(.45, .55, b1.g); vec4 t = q < 1. ? textureGrad(u_mat, vec3(v_g / 8., 1.), gx / 8., gy / 8.) : vec4(0.); if (q > 0.) t = mix(t, textureGrad(u_mat, vec3(v_g.yx * (9. / 96.) + .37, 1.), gx.yx * (9. / 96.), gy.yx * (9. / 96.)), q); bi = mix(bi, t, fin); } if (dr < .2 || c.a > .1 || dur > .01) pv = mix(pv, textureGrad(u_mat, vec3(v_g / 3., 2.), gx / 3., gy / 3.).rgb, fin); }
+    vec3 sable = a; float usure = .90 + .22 * b1.b; vec3 bitume = bi.rgb * vec3(.80, .79, .78) * usure, paves = pv * vec3(1.0, .985, .95) * (.92 + .16 * b1.r);
+    a = mix(a, mix(paves, bitume, park), dur * (1. - .5 * smoothstep(.55, .85, b2.r) * (1. - park)));
+    // trottoir, puis sa bordure de béton
+    float tr = smoothstep(-2.5 - aa, -2.5 + aa, dt), hors = 1. - smoothstep(-aa, aa, dr); a = mix(a, paves, tr * hors * (.96 - .75 * smoothstep(.62, .86, b2.g + (1. - smoothstep(-2.5, -1.2, dt)) * .18)));
+    float bo = smoothstep(-.26 - aa, -.26 + aa, dt) * hors; a = mix(a, vec3(.66, .64, .59) * (.9 + .2 * b2.b), bo * min(1., .5 / aa));
+    // chaussée : sans trottoir, le sable mange le bord et la poussière s'étale
+    float libre = 1. - smoothstep(-3.5, -1.5, dt), bord = dr + (b2.g - .5) * 1.5 * libre, ch = smoothstep(-aa, aa + .10 * libre, bord);
+    vec3 cr = mix(bitume, paves * vec3(.93, .92, .90), smoothstep(.45, .55, c.a)); float depot = clamp((1.5 - dr) * .55 + (b2.r - .5) * 1.5 + (b1.r - .5) * .8, 0., 1.) * mix(.42, .72, libre) + .05; cr = mix(cr, sable * .97, depot * smoothstep(.0, .5, bi.a + .35));
+    cr *= 1. - .16 * (1. - smoothstep(.0, .5, dr)) * (1. - libre); a = mix(a, cr, ch);
+  }
+  a *= mix(.66, 1., smoothstep(.50, .97, z.a));   // bord de l'eau : sable mouillé
+  o = mix(rendu(a, u_nuit > .01 ? texture(u_i, v_p / 560. + .5).g : 0., v_p, eau), mer, w);
+#ifdef PLEIN
+  o = vec4(o.rgb / max(o.a, .01), 1.);
+#endif
+}`;
+  // marquages : rubans élargis à au moins un pixel et demi, plus clairs quand ils devraient être plus fins (rien ne scintille)
+  const VM = `#version 300 es
+precision highp float; precision highp int; layout(location=0) in vec2 a_p; layout(location=1) in float a_u; layout(location=2) in vec2 a_n; layout(location=3) in uint a_t;
+const float L[8] = float[8](0., .075, .07, .075, .06, .25, 1.6, 0.); uniform mat4 u_m; uniform vec3 u_cam; uniform vec2 u_org; uniform float u_px; out vec2 v_p, v_g; out float v_u, v_a; flat out int v_t;
+void main() { vec2 p = a_p * .01; float t = L[a_t], l = max(t, distance(vec3(p, 0.), u_cam) * u_px * .75); v_a = a_t > 5u ? 1. : t / l; v_t = int(a_t); v_u = a_u * .05; p += a_n / 64. * l; v_p = p; v_g = p + u_org; gl_Position = u_m * vec4(p, 0., 1.); }`;
+  const FM = `#version 300 es
+precision mediump float; precision mediump sampler2D; precision highp int; in highp vec2 v_p, v_g; in highp float v_u; in float v_a; flat in int v_t; out vec4 o; uniform sampler2D u_bruit, u_i;` + LUMIERE + `
+void main() {
+  vec3 b = texture(u_bruit, v_g / 12.).rgb; float k = v_a, e = fwidth(v_u); vec3 a = vec3(.80, .79, .76);
+  if (v_t == 7) { a = mix(vec3(.10, .50, .58), vec3(.34, .72, .74), b.r * b.g * 1.6); o = rendu(a * (1. + u_nuit * 1.6), .2, v_p, 1.); return; }
+  if (v_t == 1 || v_t == 2) { float q = v_t == 1 ? 8. : 9., f = fract(v_u / q) * q; k *= mix(smoothstep(0., e, f) * (1. - smoothstep(3., 3. + e, f)), 3. / q, smoothstep(1., 4., e)); }
+  if (v_t == 6) { float f = fract(v_u); k *= mix(smoothstep(0., e, f) * (1. - smoothstep(.52, .52 + e, f)), .5, smoothstep(.25, .8, e)); }
+  k *= smoothstep(.16, .42, b.g + b.b * .25) * (v_t == 4 ? .75 : .88); if (k < .02) discard; o = rendu(a, u_nuit > .01 ? texture(u_i, v_p / 560. + .5).g : 0., v_p, k);
+}`;
+  let gl = null, p = null, U = {}, pm = null, Um = {}, mat = null, moy = null, bruit = null, t0 = 0, vagues = false; const Z0 = 15.05, Z1 = 16.0;
+  const tex2 = (n, a, f, rep) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, a); if (f) gl.generateMipmap(gl.TEXTURE_2D); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, f ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, rep ? gl.REPEAT : gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, rep ? gl.REPEAT : gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
+  return {
+    prepare(g, compile, unif) { gl = g; p = [compile(VS, FS(false)), compile(VS, FS(true))]; U = p.map(unif); pm = compile(VM, FM); Um = unif(pm); },
+    // matières (pile de couches déjà rangées), leur couleur moyenne, et image de bruit
+    charge(pile, moyennes, b) { t0 = performance.now(); mat = pile; moy = new Float32Array(moyennes); bruit = tex2(b.width, new Uint8Array(b.data.buffer), true, true); },
+    pret: () => !!mat,
+    // un carreau arrive : ses deux images et ses marquages
+    pose(o) {
+      const t = { champ: tex2(o.n, new Uint8Array(o.champ), true), zones: tex2(o.m, new Uint8Array(o.zones), true), ni: o.ni, eau: o.eau, cote: null }; if (o.cote) { t.cote = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t.cote); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, o.gc, o.gc, 0, gl.RED, gl.UNSIGNED_BYTE, o.cote); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); }
+      if (!o.ni) return t;
+      t.vao = gl.createVertexArray(); t.vb = gl.createBuffer(); t.ib = gl.createBuffer(); gl.bindVertexArray(t.vao); gl.bindBuffer(gl.ARRAY_BUFFER, t.vb); gl.bufferData(gl.ARRAY_BUFFER, o.mv, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, t.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, o.mi, gl.STATIC_DRAW); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(0, 2, gl.SHORT, false, 12, 0); gl.vertexAttribPointer(1, 1, gl.SHORT, false, 12, 4); gl.vertexAttribPointer(2, 2, gl.BYTE, false, 12, 6); gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_BYTE, 12, 8); gl.bindVertexArray(null); return t;
+    },
+    jette(t) { if (!t) return; gl.deleteTexture(t.champ); gl.deleteTexture(t.zones); if (t.cote) gl.deleteTexture(t.cote); if (t.vao) { gl.deleteVertexArray(t.vao); gl.deleteBuffer(t.vb); gl.deleteBuffer(t.ib); } },
+    // o : { L (carreaux visibles), z, lum, nuit, pale, brume, voile, cam, portee, vide, pixel }
+    // y a-t-il des vagues à l'écran ? (la carte doit alors se redessiner)
+    vagues: () => vagues,
+    dessine(o) {
+      vagues = false;
+      if (!mat || o.z < Z0) return; const k = Math.min(1, (o.z - Z0) / (Z1 - Z0)), age = Math.min(1, (performance.now() - t0) / 700), fondu = k * k * (3 - 2 * k) * age, L = o.L.filter((q) => q.t.pres); if (!L.length) return;
+      gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      const commun = (W) => { for (const n of ['ciel', 'soleil', 'dir', 'rue']) gl.uniform3fv(W['u_' + n], o.lum[n]); gl.uniform1f(W.u_nuit, o.lum.nuit); gl.uniform1f(W.u_fondu, fondu); gl.uniform1f(W.u_pale, o.pale); gl.uniform3fv(W.u_brume, o.brume); gl.uniform2fv(W.u_voile, o.voile); gl.uniform2fv(W.u_portee, o.portee); };
+      const lie = (n, t, c = gl.TEXTURE_2D) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(c, t); };
+      gl.bindVertexArray(null); const plein = (q) => (fondu > 0.999 && !q.t.pres.eau && Math.hypot(Math.abs(q.cx) + q.dx, Math.abs(q.cy) + q.dy) < o.portee[0] ? 1 : 0);
+      for (const v of [0, 1]) {
+        const V = L.filter((q) => plein(q) === v), W = U[v]; if (!V.length) continue; if (v) gl.disable(gl.BLEND); else gl.enable(gl.BLEND); gl.useProgram(p[v]); commun(W); lie(0, mat, gl.TEXTURE_2D_ARRAY); lie(1, bruit); gl.uniform1i(W.u_mat, 0); gl.uniform1i(W.u_bruit, 1); gl.uniform1i(W.u_champ, 2); gl.uniform1i(W.u_zones, 3); gl.uniform1i(W.u_i, 4); gl.uniform1i(W.u_cote, 5); gl.uniform1f(W.u_t, (performance.now() / 1000) % 5400); gl.uniform3fv(W.u_moy, moy);
+        for (const q of V) { lie(2, q.t.pres.champ); lie(3, q.t.pres.zones); lie(4, q.t.sol || o.vide); lie(5, q.t.pres.cote || o.vide); if (q.t.pres.cote && q.d < 700) vagues = true; gl.uniformMatrix4fv(W.u_m, false, q.m); gl.uniform2f(W.u_demi, q.dx, q.dy); gl.uniform2f(W.u_org, q.ox, q.oy); gl.uniform3f(W.u_cam, q.cx, q.cy, o.cam.z); gl.uniform2f(W.u_est, q.est, q.pente); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+      }
+      gl.enable(gl.BLEND);
+      gl.useProgram(pm); commun(Um); lie(0, bruit); gl.uniform1i(Um.u_bruit, 0); gl.uniform1i(Um.u_i, 1); gl.uniform1f(Um.u_px, o.pixel); gl.uniform2f(Um.u_portee, 240, 420);
+      for (const q of L) { const t = q.t.pres; if (!t.ni || q.d > 420) continue; lie(1, q.t.sol || o.vide); gl.uniformMatrix4fv(Um.u_m, false, q.m); gl.uniform2f(Um.u_org, q.ox, q.oy); gl.uniform3f(Um.u_cam, q.cx, q.cy, o.cam.z); gl.bindVertexArray(t.vao); gl.drawElements(gl.TRIANGLES, t.ni, gl.UNSIGNED_SHORT, 0); }
+      gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); gl.disable(gl.BLEND); gl.depthMask(true); return age < 1;   // vrai : il apparaît encore, redessiner
+    },
+  };
+})();
+/*@FIN-SOL@*/
 /*@VILLE@*/
 // La ville de Dakar en 3D, dessinée par nous dans une seule couche de la carte : bâtiments réels, boutiques, marchés,
 // mosquées, stations-service. Tout est pensé pour ne pas faire chauffer le téléphone : un jeu d'images commun à toute la
@@ -675,7 +1051,7 @@ void main() { vec2 t = texture(u_i, v_uv).rg; float k = u_pousse * (1. - smooths
   const VNAP = `#version 300 es
 precision highp float; const vec2 K[4] = vec2[4](vec2(0., -1.), vec2(1., -1.), vec2(0., 1.), vec2(1., 1.));
 layout(location=0) in vec4 a_o; layout(location=1) in vec4 a_f; layout(location=2) in vec4 a_g; layout(location=3) in vec4 a_t; uniform mat4 u_m; out vec2 v_q; flat out vec4 v_f, v_g, v_t;
-void main() { vec2 k = K[gl_VertexID]; float x = a_f.x + a_g.y * a_f.y * k.x, y = k.y * (a_t.w > .5 ? a_f.z + a_f.w : a_f.w); v_q = vec2(k.x, y); v_f = a_f; v_g = a_g; v_t = a_t; gl_Position = u_m * vec4(a_o.xy + vec2(a_o.z * x - a_o.w * y, a_o.w * x + a_o.z * y), .04, 1.); }`;
+void main() { vec2 k = K[gl_VertexID]; float x = a_f.x + a_g.y * a_f.y * k.x, y = k.y * (a_t.w > .5 ? a_f.z + a_f.w : a_f.w); v_q = vec2(k.x, y); v_f = a_f; v_g = a_g; v_t = a_t; gl_Position = u_m * vec4(a_o.xy + vec2(a_o.z * x - a_o.w * y, a_o.w * x + a_o.z * y), .04 + (a_t.w > .5 ? 0. : a_t.w * 2.), 1.); }`;   // a_t.w : sous 0,5, la moitié de la hauteur du quai
   const FNAP = `#version 300 es
 precision highp float; in vec2 v_q; flat in vec4 v_f, v_g, v_t; out vec4 o;
 void main() { float t = v_q.x, a;
@@ -688,9 +1064,10 @@ void main() { float t = v_q.x, a;
     'bus-avant': [[-6.1, 11.9, 1.15, 3.4, 0.32, 1, 1, 0, CHAUDE, 1], [5.6, 30, 1.2, 6, 0.62, 1, 0, 0, BLANCHE, 0]], 'bus-arriere': [[-3.45, 7.2, 1.15, 3.4, 0.32, 1, 0, 1, CHAUDE, 1], [-3.3, 7, 1.2, 2.6, 0.42, -1, 0, 0, ROUGE, 0]] };
   let pnap = null, Unap = {}, vnap = null, bnap = null, nappes = [];
   function dessineNappes(m) {
-    if ((!nappes.length && !NV) || lum.nuit < 0.5) return; const c = map.getCenter(), kx = KX(c.lat), D = [];
+    if ((!nappes.length && !NV && !ouvertes.length) || lum.nuit < 0.5) return; const c = map.getCenter(), kx = KX(c.lat), D = [];
     for (const [lng, lat, cap, sx, sy, modele] of nappes) { const x = (lng - c.lng) * kx, y = (lat - c.lat) * KY; if (x * x + y * y > 9e6) continue; const dx = Math.sin(cap), dy = Math.cos(cap); for (const f of FEUX[modele] || []) D.push(x, y, dx, dy, f[0] * sx, f[1] * sx, f[2] * sy, f[3] * sy, f[4], f[5], f[6], f[7], ...f[8], f[9]); }
     for (const v of VUS) { if (v.fixe || v.type.cheval || v.dist > pres) continue; const q = v.type.feux, k = v.f0 * lisse(pres, pres * 0.6, v.dist); D.push(v.lx, v.ly, v.fx, v.fy, q[0], 13, v.W * 0.36, 3.7, 0.44 * k, 1, 0, 0, ...BLANCHE, 0, v.lx, v.ly, v.fx, v.fy, q[2], 2.6, v.W * 0.4, 1.7, (v.frein ? 0.4 : 0.2) * k, -1, 0, 0, ...ROUGE, 0); }
+    for (const q of ouvertes) { if (q[6] < 0.05) continue; const s = Math.sin(q[2]), co = Math.cos(q[2]), dx = co * q[5], dy = -s * q[5]; D.push((q[0] - c.lng) * kx + s * q[4], (q[1] - c.lat) * KY + co * q[4], dx, dy, 1.32, 2.6, 0.72 * q[6], 1.25, 0.55 * q[6], 1, 0, 0, ...CHAUDE, q[3] ? 0.18 : 0.315); }
     if (!D.length) return; const mm = matrice(m, c.lng, c.lat);
     gl.useProgram(pnap); gl.uniformMatrix4fv(Unap.u_m, false, mm); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindVertexArray(vnap); gl.bindBuffer(gl.ARRAY_BUFFER, bnap); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(D), gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, D.length / 16); gl.bindVertexArray(null); gl.depthMask(true);
@@ -733,9 +1110,9 @@ void main() {
   // Ombre au sol : la voiture est résumée à deux boîtes (caisse et cabine) ; on regarde, depuis le sol, si l'une cache le soleil.
   const VOMB = `#version 300 es
 precision highp float; const vec2 K[4] = vec2[4](vec2(0., 0.), vec2(1., 0.), vec2(0., 1.), vec2(1., 1.));
-layout(location=0) in vec4 a_o; layout(location=1) in vec4 a_b; layout(location=2) in vec4 a_h; uniform mat4 u_m; uniform vec2 u_s; out vec2 v_g; flat out vec2 v_s; flat out vec4 v_b, v_h;
-void main() { vec2 dr = vec2(a_o.w, -a_o.z), s = vec2(dot(u_s, a_o.zw), dot(u_s, dr)), e = s * a_h.z, g = mix(vec2(a_b.x, -a_b.z) + min(e, 0.) - .4, vec2(a_b.y, a_b.z) + max(e, 0.) + .4, K[gl_VertexID]);
-  v_g = g; v_s = s + vec2(1e-4); v_b = a_b; v_h = a_h; gl_Position = u_m * vec4(a_o.xy + a_o.zw * g.x + dr * g.y, .05, 1.); }`;
+layout(location=0) in vec4 a_o; layout(location=1) in vec4 a_b; layout(location=2) in vec4 a_h; layout(location=3) in vec4 a_z; uniform mat4 u_m; uniform vec2 u_s; out vec2 v_g; flat out vec2 v_s; flat out vec4 v_b, v_h;
+void main() { vec2 dr = vec2(a_o.w, -a_o.z), s = vec2(dot(u_s, a_o.zw), dot(u_s, dr)), e = s * max(a_h.z, a_b.w), g = mix(vec2(a_b.x, -a_b.z) + min(e, 0.) - .4, vec2(a_b.y, a_b.z) + max(e, 0.) + .4, K[gl_VertexID]);
+  v_g = g; v_s = s + vec2(1e-4); v_b = a_b; v_h = a_h; gl_Position = u_m * vec4(a_o.xy + a_o.zw * g.x + dr * g.y, .05 + a_z.x, 1.); }`;
   const FOMB = `#version 300 es
 precision highp float; in vec2 v_g; flat in vec2 v_s; flat in vec4 v_b, v_h; uniform float u_ombre; out vec4 o;
 float cache(float x0, float x1, float l, float y0, float y1) { vec2 a = (v_g - vec2(x0, -l)) / v_s, b = (v_g - vec2(x1, l)) / v_s, m = min(a, b), M = max(a, b); return smoothstep(0., .2, min(min(M.x, M.y), y1) - max(max(m.x, m.y), y0)); }
@@ -783,12 +1160,13 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
     VUS.sort((a, b) => a.t - b.t || a.loin - b.loin); NV = VUS.length;
   }
   function ombresVehicules() {
-    if (!NV) return; const D = new Float32Array(NV * 12); VUS.forEach((v, i) => D.set([v.lx, v.ly, v.fx, v.fy, ...v.type.ombre.slice(0, 6), v.type.ombre[6] || 0, v.so * v.f0], i * 12));
-    gl.useProgram(pomb); gl.uniformMatrix4fv(Uo.u_m, false, MV); gl.uniform2f(Uo.u_s, 0.16 + 0.10, 0.42 + 0.16); gl.uniform1f(Uo.u_ombre, lum.ombre * (lum.nuit > 0.5 ? 0.2 : 1.25)); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-    gl.bindVertexArray(vomb); gl.bindBuffer(gl.ARRAY_BUFFER, bomb); gl.bufferData(gl.ARRAY_BUFFER, D, gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, NV); gl.bindVertexArray(null);
+    const N = NV + LG.length; if (!N) return; const D = new Float32Array(N * 16); VUS.forEach((v, i) => D.set([v.lx, v.ly, v.fx, v.fy, ...v.type.ombre.slice(0, 6), v.type.ombre[6] || 0, v.so * v.f0], i * 16));
+    LG.forEach((v, i) => D.set([v.lx, v.ly, v.fx, v.fy, -0.13, 0.13, 0.17, 1.65 * v.p.taille, 0, 0, 0, v.p.so * v.f, v.h], (NV + i) * 16));
+    gl.useProgram(pomb); gl.uniformMatrix4fv(Uo.u_m, false, MV); gl.uniform2f(Uo.u_s, -0.30, 0.42 + 0.16); gl.uniform1f(Uo.u_ombre, lum.ombre * (lum.nuit > 0.5 ? 0.2 : 1.25)); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    gl.bindVertexArray(vomb); gl.bindBuffer(gl.ARRAY_BUFFER, bomb); gl.bufferData(gl.ARRAY_BUFFER, D, gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, N); gl.bindVertexArray(null);
   }
   function dessineVehicules(cam, ouv, d0) {
-    if (!NV) return 0; const c = map.getCenter(), kx = KX(c.lat), cx = (cam.lng - c.lng) * kx, cy = (cam.lat - c.lat) * KY, now = performance.now() / 1000, nuit = lum.nuit, ph = nuit > 0.2 ? 1 : 0, D = new Float32Array(NV * 16), G = [];
+    if (!NV && !ouvertes.length) return 0; const c = map.getCenter(), kx = KX(c.lat), cx = (cam.lng - c.lng) * kx, cy = (cam.lat - c.lat) * KY, now = performance.now() / 1000, nuit = lum.nuit, ph = nuit > 0.2 ? 1 : 0, D = new Float32Array(NV * 16), G = []; let tri = 0;
     VUS.forEach((v, i) => {
       const cl = v.fixe ? 0 : v.clig, bat = cl && ((now * 1.35 + (v.id % 7) / 7) % 1) < 0.5, on = v.fixe ? 0 : ph; D.set([v.lx, v.ly, v.fx, v.fy, v.col[0], v.col[1], v.col[2], v.so, v.roul || 0, v.type.cheval ? 0 : v.braq || 0, v.type.cheval ? 0 : v.tang || 0, v.f0, v.type.cheval ? Math.min(1, v.v * 0.8) : v.frein || 0, cl, on, v.lu * (nuit > 0.01 ? 1 : 0.2)], i * 16);
       if (v.fixe || v.type.cheval || v.dist > pres * 1.3) return; const t = v.type, [xa, y, xr] = t.feux, k = ((cx - v.lx) * v.fx + (cy - v.ly) * v.fy) / v.dist, p = (x, h, e, r, col, a) => { if (a > 0.02) G.push(v.lx + v.fx * x + v.fy * e, v.ly + v.fy * x - v.fx * e, h, r, ...col, a * v.f0); }, pr = Math.max(1, v.dist / 90);
@@ -797,16 +1175,188 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
         if (bat && (cl === 2 || (cl === 1 ? e >= 0 : e <= 0))) { p(xa - 0.06, y - 0.06, e * 1.12, 0.26 * pr, [1, 0.50, 0.08], k > -0.3 ? 0.85 : 0); p(xr + 0.02, y - 0.02, e * 1.12, 0.26 * pr, [1, 0.50, 0.08], k < 0.3 ? 0.85 : 0); }
       }
     });
-    gl.useProgram(pveh); gl.uniformMatrix4fv(Uv.u_m, false, MV); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, vehi.tex); gl.uniform1i(Uv.u_img, 0); for (const k of ['ciel', 'sol', 'soleil', 'dir', 'rue']) gl.uniform3fv(Uv['u_' + k], lum[k]); gl.uniform1f(Uv.u_nuit, nuit); gl.uniform1f(Uv.u_pale, pale); gl.uniform3fv(Uv.u_brume, brume); gl.uniform2f(Uv.u_voile, (voile[0] + d0) / ouv, (voile[1] - voile[0]) / ouv); gl.uniform3f(Uv.u_cam, cx, cy, cam.z);
-    gl.disable(gl.BLEND); gl.depthMask(true); gl.bindBuffer(gl.ARRAY_BUFFER, bins); gl.bufferData(gl.ARRAY_BUFFER, D, gl.DYNAMIC_DRAW); let i = 0, tri = 0;
-    while (i < NV) { const h = VUS[i].type, l = VUS[i].loin; let n = i; while (n < NV && VUS[n].type === h && VUS[n].loin === l) n++; gl.bindVertexArray(h.vao); for (let k = 0; k < 4; k++) gl.vertexAttribPointer(4 + k, 4, gl.FLOAT, false, 64, i * 64 + k * 16); gl.uniform1f(Uv.u_c, h.i0); gl.uniform4f(Uv.u_axes, h.axes[0], h.axes[1], h.axes[2] || 0, 0); gl.uniform3f(Uv.u_roue, h.r, h.l - 0.2, h.l < 0.5 ? 1 : 0); gl.drawElementsInstanced(gl.TRIANGLES, l ? h.j : h.i, gl.UNSIGNED_SHORT, l ? h.i * 2 : 0, n - i); tri += ((l ? h.j : h.i) / 3) * (n - i); i = n; }
+    for (const q of ouvertes) if (q[7] > 0.05) { const s = Math.sin(q[2]), co = Math.cos(q[2]), e = (q[3] ? 1.30 : 1.43) * q[5]; G.push((q[0] - c.lng) * kx + s * q[4] + co * e, (q[1] - c.lat) * KY + co * q[4] - s * e, q[3] ? 2.93 : 2.81, 0.30, 1, 0.42, 0.10, q[7]); }
+    if (NV) { gl.useProgram(pveh); gl.uniformMatrix4fv(Uv.u_m, false, MV); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, vehi.tex); gl.uniform1i(Uv.u_img, 0); for (const k of ['ciel', 'sol', 'soleil', 'dir', 'rue']) gl.uniform3fv(Uv['u_' + k], lum[k]); gl.uniform1f(Uv.u_nuit, nuit); gl.uniform1f(Uv.u_pale, pale); gl.uniform3fv(Uv.u_brume, brume); gl.uniform2f(Uv.u_voile, (voile[0] + d0) / ouv, (voile[1] - voile[0]) / ouv); gl.uniform3f(Uv.u_cam, cx, cy, cam.z);
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.bindBuffer(gl.ARRAY_BUFFER, bins); gl.bufferData(gl.ARRAY_BUFFER, D, gl.DYNAMIC_DRAW); let i = 0;
+    while (i < NV) { const h = VUS[i].type, l = VUS[i].loin; let n = i; while (n < NV && VUS[n].type === h && VUS[n].loin === l) n++; gl.bindVertexArray(h.vao); for (let k = 0; k < 4; k++) gl.vertexAttribPointer(4 + k, 4, gl.FLOAT, false, 64, i * 64 + k * 16); gl.uniform1f(Uv.u_c, h.i0); gl.uniform4f(Uv.u_axes, h.axes[0], h.axes[1], h.axes[2] || 0, 0); gl.uniform3f(Uv.u_roue, h.r, h.l - 0.2, h.l < 0.5 ? 1 : 0); gl.drawElementsInstanced(gl.TRIANGLES, l ? h.j : h.i, gl.UNSIGNED_SHORT, l ? h.i * 2 : 0, n - i); tri += ((l ? h.j : h.i) / 3) * (n - i); i = n; } }
     if (G.length) { const b = (map.getBearing() * Math.PI) / 180, p = (map.getPitch() * Math.PI) / 180, cb = Math.cos(b), sb = Math.sin(b); gl.useProgram(phal); gl.uniformMatrix4fv(Uh.u_m, false, MV); gl.uniform3f(Uh.u_dr, cb, -sb, 0); gl.uniform3f(Uh.u_ht, sb * Math.cos(p), cb * Math.cos(p), Math.sin(p)); gl.uniform3f(Uh.u_ver, -sb * Math.sin(p), -cb * Math.sin(p), Math.cos(p));
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.bindVertexArray(vhal); gl.bindBuffer(gl.ARRAY_BUFFER, bhal); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(G), gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, G.length / 8); gl.depthMask(true); gl.disable(gl.BLEND); }
     gl.bindVertexArray(null); return tri;
   }
   const ZV = 16.05;   // les voitures apparaissent à partir de ce zoom
 
-  let gl = null, prog, psol, tex = null, vide = null, U = {}, W = {}, travail = null, IDX = null, base = '', actif = true, eco = false, voulus = new Map(), file = [], occupe = 0, lum = LUM.day, lumNom = 'day', heure = 21, cible = null, pale = 0, tMaj = 0, mesure = null, pret = false;
+  // ---------- les gens et les portes (choix et moments : carte/gens.js ; formes : scripts/vehicules/gens.py) ----------
+  const VGEN = `#version 300 es
+precision highp float; precision highp int;
+layout(location=0) in vec3 a_p; layout(location=1) in uvec2 a_w; layout(location=2) in vec3 a_n; layout(location=3) in vec4 i_a; layout(location=4) in vec4 i_b; layout(location=5) in vec4 i_c; layout(location=6) in vec4 i_d; layout(location=7) in vec4 i_e; layout(location=8) in vec3 i_f;
+uniform mat4 u_m; uniform vec3 u_piv; out vec3 v_n, v_w, v_q; flat out vec3 v_c, v_c2; flat out vec3 v_l;
+void main() {   // i_a : place, sens ; i_b : hauteur, taille, pas, élan ; i_c : haut, soleil ; i_d : bas, lumière ; i_e : accent, motif ; i_f : peau
+  vec3 p = a_p * .001, n = a_n; float s0 = sin(i_b.z), am = i_b.w; uint w = a_w.x;
+  if (w > 0u) { float y0 = w < 3u ? u_piv.x : u_piv.y, a = (w == 1u || w == 4u ? s0 : -s0) * am * (w < 3u ? u_piv.z : .36), c = cos(a), s = sin(a), y = p.y - y0; p.xy = vec2(p.x * c - y * s, y0 + y * c + p.x * s); n.xy = vec2(n.x * c - n.y * s, n.x * s + n.y * c); if (w < 3u) p.y += max(0., (w == 1u ? 1. : -1.) * cos(i_b.z)) * .05 * am * step(p.y, .5); }
+  else { p.y += abs(cos(i_b.z)) * .022 * am; p.x += am * p.y * .035; }
+  v_q = a_p * .001; p *= i_b.y; vec2 d = vec2(i_a.w, -i_a.z); vec3 g = vec3(i_a.xy + i_a.zw * p.x + d * p.z, i_b.x + p.y);
+  uint k = a_w.y; v_c = k == 0u ? i_f : k == 1u ? i_c.rgb : k == 2u ? i_d.rgb : k == 3u ? i_e.rgb : k == 4u ? vec3(.018, .020, .024) : k == 5u ? vec3(.80, .78, .72) : vec3(.012, .009, .008);
+  v_c2 = i_e.rgb; v_l = vec3(i_c.w, i_d.w, (i_e.w > 1.5 ? k == 2u : i_e.w > .5 && k == 1u) ? 1. : 0.); v_n = vec3(i_a.zw * n.x + d * n.z, n.y); v_w = g; gl_Position = u_m * vec4(g, 1.);
+}`;
+  const FGEN = `#version 300 es
+precision mediump float; in vec3 v_n; in highp vec3 v_w, v_q; flat in vec3 v_c, v_c2, v_l; uniform vec3 u_ciel, u_sol, u_soleil, u_dir, u_rue, u_brume; uniform highp vec3 u_cam; uniform highp vec2 u_voile; out vec4 o;
+void main() {
+  vec3 a = v_c, n = normalize(gl_FrontFacing ? v_n : -v_n);
+  if (v_l.z > .5) { highp vec2 g = vec2(atan(v_q.z, v_q.x) * 1.6, v_q.y * 6.5); g.x += mod(floor(g.y), 2.) * .5; float d = length(fract(g) - .5), w = fwidth(g.y); a = mix(a, v_c2, smoothstep(.34, .24, d) * (1. - smoothstep(.25, .8, w)) + .22 * smoothstep(.25, .8, w)); }   // tissu wax
+  vec3 l = mix(u_sol, u_ciel, n.z * .5 + .5) + u_soleil * max(dot(n, u_dir), 0.) * v_l.x + u_rue * v_l.y * (.75 + .5 * max(n.z, 0.)); vec3 c = a * l * (.72 + .28 * smoothstep(0., .5, v_q.y));
+  highp float d = distance(v_w, u_cam); float b = 1. - exp(-max(0., (d - u_voile.x) / u_voile.y) * 6.); b = min(1., b * b * b); o = vec4(mix(pow(clamp(c, 0., 1.), vec3(1. / 2.2)), u_brume, b), 1.);
+}`;
+  const VPOR = `#version 300 es
+precision highp float; precision highp int;
+layout(location=0) in vec3 a_p; layout(location=1) in uvec2 a_w; layout(location=2) in vec2 a_uv; layout(location=3) in vec3 a_n; layout(location=4) in vec4 i_a; layout(location=5) in vec4 i_b; uniform mat4 u_m; uniform highp vec3 u_cam; uniform float u_l; out vec2 v_uv; out vec3 v_n, v_w; flat out float v_k, v_d;
+void main() {   // i_a : place, sens ; i_b : place le long de la caisse, côté, ouverture, lumière
+  vec3 p = a_p * .001, n = a_n; float o = i_b.z; uint w = a_w.x; if (w > 0u) { p.x += (w == 1u ? -1. : 1.) * o * u_l * .97; p.z += .05 * smoothstep(0., .12, o); }   // le vantail sort un peu de la caisse, puis coulisse dehors
+  p.x += i_b.x; p.z *= i_b.y; n.z *= i_b.y; vec2 d = vec2(i_a.w, -i_a.z); vec3 g = vec3(i_a.xy + i_a.zw * p.x + d * p.z, p.y); v_n = vec3(i_a.zw * n.x + d * n.z, n.y) * i_b.y; v_w = g; v_uv = a_uv; v_k = float(a_w.y); v_d = w == 0u ? 1. : 0.;
+  vec4 q = u_m * vec4(g + normalize(u_cam - g) * (w == 0u ? .09 : .14), 1.); gl_Position = u_m * vec4(g, 1.); gl_Position.z = q.z / q.w * gl_Position.w; }`;
+  const FPOR = `#version 300 es
+precision mediump float; precision mediump sampler2DArray; in vec2 v_uv; in vec3 v_n; in highp vec3 v_w; flat in float v_k, v_d; uniform sampler2DArray u_img; uniform vec3 u_ciel, u_sol, u_soleil, u_dir, u_rue; uniform float u_nuit; out vec4 o;
+void main() { vec4 t = texture(u_img, vec3(v_uv, v_k)); vec3 n = normalize(gl_FrontFacing ? v_n : -v_n), l = v_d > .5 ? mix(u_sol, u_ciel, .5) * 1.15 : mix(u_sol, u_ciel, n.z * .5 + .5) * 1.12 + u_soleil * max(dot(n, u_dir), 0.) + u_rue * .6; vec3 c = t.rgb * l + t.a * (v_d > .5 ? t.rgb * vec3(1., .93, .80) * .95 : vec3(.62, .52, .36)) * u_nuit; o = vec4(pow(clamp(c, 0., 1.), vec3(1. / 2.2)), 1.); }`;
+  // Vitres des stations du BRT, dessinées après les voyageurs pour qu'on les voie au travers (montants : scripts/brt/stations.py).
+  const VVIT = `#version 300 es
+precision highp float; layout(location=0) in vec3 a_p; layout(location=1) in vec3 a_n; uniform mat4 u_m; out vec3 v_n, v_w; void main() { v_n = a_n; v_w = a_p; gl_Position = u_m * vec4(a_p, 1.); }`;
+  const FVIT = `#version 300 es
+precision mediump float; in vec3 v_n; in highp vec3 v_w; uniform highp vec3 u_cam; uniform vec3 u_ciel; uniform float u_nuit, u_f; out vec4 o;
+void main() { vec3 e = normalize(u_cam - v_w); float f = pow(1. - abs(dot(normalize(v_n), e)), 3.), t = smoothstep(.4, 2.7, v_w.z), r = smoothstep(.03, .0, abs(fract((v_w.x + v_w.y) * .22 + v_w.z * .35) - .5) - .035) * .10; vec3 c = mix(mix(vec3(.60, .79, .88), vec3(.90, .96, 1.), t) * (.35 + u_ciel * 1.1), vec3(1., .86, .62), u_nuit * .8); float a = (.17 + .30 * f + r + .08 * u_nuit) * u_f; o = vec4(pow(c, vec3(.8)) * a, a); }`;
+  let pvit, Uw = {}, VITRES = [];
+  function vitresQuai(r) {
+    const D = [], P = (u, v) => [u * r.ux + v * r.vx, u * r.uy + v * r.vy], pan = (u0, v0, u1, v1, y0, y1) => { const a = P(u0, v0), b = P(u1, v1), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, n = [dy / l, -dx / l, 0]; for (const [p, y] of [[a, y0], [b, y0], [b, y1], [a, y0], [b, y1], [a, y1]]) D.push(p[0], p[1], y, ...n); };
+    const { u0, u1, v0, v1 } = r, vm = (v0 + v1) / 2, n = Math.max(2, Math.round((u1 - u0 - 1.5) / 6) + 1), L = (u1 - u0 - 1.5) / (n - 1);
+    for (const u of [u0 + 0.15, u1 - 0.15]) for (const [a, b] of [[v0 + 0.4, vm - 0.6], [vm + 0.6, v1 - 0.4]]) if (b - a > 0.1) pan(u, a, u, b, 0.45, 2.7);
+    for (let i = 0; i < n - 1; i++) { const ua = u0 + 0.75 + L * i; for (const v of [v0 + 0.55, v1 - 0.55]) for (const [a, b] of [[ua + 0.12, ua + L / 2 - 1.3], [ua + L / 2 + 1.3, ua + L - 0.12]]) if (b - a >= 0.4) pan(a, v, b, v, 0.47, 2.7); }
+    return new Float32Array(D);
+  }
+  function dessineVitres(m, cam, z) {
+    if (!VITRES.length || z < 16.3) return; const f = lisse(16.3, 16.8, z), c = map.getCenter(); let pret = false;
+    for (const r of VITRES) {
+      const kx = KX(r.c[1]); if (Math.hypot((r.c[0] - c.lng) * kx, (r.c[1] - c.lat) * KY) > 620) continue; if (!r.vao) { const D = vitresQuai(r); r.vao = gl.createVertexArray(); r.n = D.length / 6; gl.bindVertexArray(r.vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, D, gl.STATIC_DRAW); for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12); } }
+      if (!pret) { pret = true; gl.useProgram(pvit); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.uniform3fv(Uw.u_ciel, lum.ciel); gl.uniform1f(Uw.u_nuit, lum.nuit); gl.uniform1f(Uw.u_f, f); }
+      gl.uniformMatrix4fv(Uw.u_m, false, matrice(m, r.c[0], r.c[1])); gl.uniform3f(Uw.u_cam, (cam.lng - r.c[0]) * kx, (cam.lat - r.c[1]) * KY, cam.z); gl.bindVertexArray(r.vao); gl.drawArrays(gl.TRIANGLES, 0, r.n);
+    }
+    if (pret) { gl.bindVertexArray(null); gl.depthMask(true); gl.disable(gl.BLEND); }
+  }
+  let pgen, ppor, Ug = {}, Up = {}, gens = null, bgen, bpor, LG = [], ouvertes = [], pretG = null;
+  function chargeGens({ bin, img }) {
+    const n = new DataView(bin).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, n))), t0 = 4 + n; gens = { types: {}, portes: [] };
+    for (const h of H) {
+      const por = h.nom.startsWith('porte'); h.vao = gl.createVertexArray(); const vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindVertexArray(h.vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bin, t0 + h.o, h.s * 16), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(bin, t0 + h.o + h.s * 16, (h.i + h.j) * 2), gl.STATIC_DRAW);
+      const k = por ? 4 : 3, m = por ? 6 : 9; for (let i = 0; i < m; i++) gl.enableVertexAttribArray(i); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 16, 0); gl.vertexAttribIPointer(1, 2, gl.UNSIGNED_BYTE, 16, 6); if (por) gl.vertexAttribPointer(2, 2, gl.UNSIGNED_SHORT, true, 16, 8); gl.vertexAttribPointer(k - 1, 3, gl.BYTE, true, 16, 12); for (let i = k; i < m; i++) gl.vertexAttribDivisor(i, 1); if (por) gens.portes.push(h); else gens.types[h.nom] = h;
+    }
+    gl.bindVertexArray(null); gens.tex = pileTex(img, 4);
+  }
+  // Voyageurs à dessiner cette fois-ci.
+  function prepareGens(m, z, cam) {
+    LG = []; if (!gens || z < ZG || !circule) return; const c = map.getCenter(), kx = KX(c.lat), ox = TRAFIC.X(c.lng), oy = TRAFIC.Y(c.lat), rx = kx / KX(14.72), cx = (cam.lng - c.lng) * kx, cy = (cam.lat - c.lat) * KY, H = map.getCanvas().clientHeight || 800, e = lisse(ZG, ZG + 0.35, z), DM = 1.5 * H * 0.36; MV.set(matrice(m, c.lng, c.lat));
+    const V = GENS.liste(Date.now(), (q) => Math.hypot(q.o[0] - ox, q.o[1] - oy) < 420, [], eco); if (!eco) GENS.pietons(Date.now(), ox, oy, q() ? 150 : 230, V, q() > 0, TRAFIC.GAREES);
+    for (const v of V) {
+      v.lx = (v.x - ox) * rx; v.ly = v.y - oy; v.dist = Math.hypot(v.lx - cx, v.ly - cy, v.h - cam.z); if (v.dist > DM * 1.2) continue; const w = MV[3] * v.lx + MV[7] * v.ly + MV[15]; if (w <= 0 || Math.abs(MV[0] * v.lx + MV[4] * v.ly + MV[12]) > w * 1.12 || Math.abs(MV[1] * v.lx + MV[5] * v.ly + MV[13]) > w * 1.2) continue;
+      v.f *= e * (1 - lisse(DM, DM * 1.2, v.dist)); if (v.f < 0.03) continue; v.type = gens.types[v.p.nom]; v.loin = v.dist > H * [0.24, 0.17, 0.1][q()] ? 1 : 0; eclairage(v.p, TRAFIC.lng(v.x), TRAFIC.lat(v.y)); LG.push(v);
+    }
+    if (LG.length > 170) { LG.sort((a, b) => a.dist - b.dist); LG.length = 170; }   // les plus proches d'abord
+    LG.sort((a, b) => (a.p.nom < b.p.nom ? -1 : a.p.nom > b.p.nom ? 1 : a.loin - b.loin));
+  }
+  function dessineGens(cam, ouv, d0) {
+    const c = map.getCenter(), kx = KX(c.lat), cx = (cam.lng - c.lng) * kx, cy = (cam.lat - c.lat) * KY, commun = (U) => { gl.uniformMatrix4fv(U.u_m, false, MV); for (const k of ['ciel', 'sol', 'soleil', 'dir', 'rue']) gl.uniform3fv(U['u_' + k], lum[k]); if (U.u_nuit) gl.uniform1f(U.u_nuit, lum.nuit); if (U.u_brume) { gl.uniform3fv(U.u_brume, brume); gl.uniform2f(U.u_voile, (voile[0] + d0) / ouv, (voile[1] - voile[0]) / ouv); } gl.uniform3f(U.u_cam, cx, cy, cam.z); };
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); let tri = 0;
+    if (ouvertes.length) {
+      gl.useProgram(ppor); commun(Up); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, gens.tex); gl.uniform1i(Up.u_img, 0); gl.bindBuffer(gl.ARRAY_BUFFER, bpor);
+      for (const k of [0, 1]) { const L = ouvertes.filter((q) => q[3] === k && q[6] > 0.002); if (!L.length) continue; const D = new Float32Array(L.length * 8); L.forEach((q, i) => D.set([(q[0] - c.lng) * kx, (q[1] - c.lat) * KY, Math.sin(q[2]), Math.cos(q[2]), q[4], q[5], q[6], q[7]], i * 8)); const h = gens.portes[k]; gl.bindVertexArray(h.vao); gl.bindBuffer(gl.ARRAY_BUFFER, bpor); gl.bufferData(gl.ARRAY_BUFFER, D, gl.DYNAMIC_DRAW); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 32, 16); gl.uniform1f(Up.u_l, h.l); gl.drawElementsInstanced(gl.TRIANGLES, h.i, gl.UNSIGNED_SHORT, 0, L.length); tri += (h.i / 3) * L.length; }
+    }
+    if (LG.length) {
+      const N = LG.length, D = new Float32Array(N * 24); LG.forEach((v, i) => { const p = v.p, dq = v.h > 0.2 ? 0.55 : 0; D.set([v.lx, v.ly, v.fx, v.fy, v.h, p.taille * v.f, v.pas * 4.6, v.amp, ...p.haut, p.so, ...p.bas, Math.max(dq, p.lu) * (lum.nuit > 0.01 ? 1 : 0.2), ...p.accent, p.motif, ...p.peau, 0], i * 24); });
+      gl.useProgram(pgen); commun(Ug); gl.bindBuffer(gl.ARRAY_BUFFER, bgen); gl.bufferData(gl.ARRAY_BUFFER, D, gl.DYNAMIC_DRAW); let i = 0;
+      while (i < N) { const h = LG[i].type, l = LG[i].loin; let n = i; while (n < N && LG[n].type === h && LG[n].loin === l) n++; gl.bindVertexArray(h.vao); for (let k = 0; k < 6; k++) gl.vertexAttribPointer(3 + k, k < 5 ? 4 : 3, gl.FLOAT, false, 96, i * 96 + k * 16); gl.uniform3fv(Ug.u_piv, h.pivots); gl.drawElementsInstanced(gl.TRIANGLES, l ? h.j : h.i, gl.UNSIGNED_SHORT, l ? h.i * 2 : 0, n - i); tri += ((l ? h.j : h.i) / 3) * (n - i); i = n; }
+    }
+    gl.bindVertexArray(null); return tri;
+  }
+  const ZG = 16.9;   // et les gens à partir de celui-ci
+
+  // ---------- les monuments : formes, matières et lumière sont déjà calculées (scripts/monuments/dakar.py) ----------
+  const VMON = `#version 300 es
+precision highp float; precision highp int;
+layout(location=0) in vec3 a_p; layout(location=1) in uvec2 a_k; layout(location=2) in vec2 a_uv; layout(location=3) in vec2 a_l; layout(location=4) in vec3 a_n; layout(location=5) in float a_e; layout(location=6) in vec4 a_t;
+uniform mat4 u_m; uniform vec3 u_cam; uniform vec4 u_cible; uniform vec2 u_atlas; out highp vec2 v_uv, v_l; out vec3 v_n; out highp vec3 v_w; flat out int v_c, v_g; out vec3 v_t; out float v_e;
+void main() {
+  vec3 p = a_p * .01;
+  if (u_cible.w > 0.) {   // comme les bâtiments : rien entre la caméra et ce qu'elle suit
+    vec2 e = u_cible.xy - u_cam.xy; float L = max(length(e), 1.); e /= L; vec2 q = p.xy - u_cam.xy; float t = dot(q, e), s = abs(q.x * e.y - q.y * e.x), vue = mix(u_cam.z, u_cible.z, clamp(t / L, 0., 1.)), libre = max(smoothstep(u_cible.w, u_cible.w * 2.4, s), smoothstep(L - 2., L + 14., t)); p.z = min(p.z, mix(max(vue * .62 - .8, .5), p.z, libre));
+  }
+  v_uv = a_uv / 512.; v_l = a_l / u_atlas; v_n = a_n; v_w = p; v_c = int(a_k.x); v_g = int(a_k.y); v_t = pow(a_t.rgb, vec3(2.2)); v_e = a_e; gl_Position = u_m * vec4(p, 1.);
+}`;
+  const FMON = `#version 300 es
+precision mediump float; precision mediump sampler2DArray; precision mediump sampler2D; precision highp int; in highp vec2 v_uv, v_l; in vec3 v_n; in highp vec3 v_w; flat in int v_c, v_g; in vec3 v_t; in float v_e;
+uniform sampler2DArray u_img; uniform sampler2D u_lum; uniform vec3 u_ciel, u_sol, u_soleil, u_dir, u_rue, u_brume, u_projo; uniform highp vec3 u_cam; uniform float u_nuit, u_pale; uniform highp vec2 u_voile; out vec4 o;
+void main() {
+  vec4 t = texture(u_img, vec3(v_uv, float(v_c))); vec3 lm = texture(u_lum, v_l).rgb, a = t.rgb * v_t, n = normalize(gl_FrontFacing ? v_n : -v_n), e = normalize(u_cam - v_w), r = reflect(-e, n);
+  float so = mix(lm.g, lm.r * .8, u_nuit); vec3 ciel = mix(u_sol * .8, u_ciel * 1.25, smoothstep(-.15, .5, r.z)), l = mix(u_sol, u_ciel, n.z * .5 + .5) * (lm.r * 1.10) + u_soleil * max(dot(n, u_dir), 0.) * so + u_rue * exp(-v_w.z * .30) * .5 * lm.r, c = a * l;
+  float f = pow(1. - max(dot(n, e), 0.), 4.), sp = pow(max(dot(r, u_dir), 0.), 40.) * so;
+  if (v_g == 2) c = a * (ciel * (.55 + .5 * lm.r) + l * .45) + v_t * u_soleil * sp * 1.1 + ciel * f * .25;   // coupoles et boules dorées
+  else if (v_c == 5) c = mix(c, ciel * (.5 + .5 * lm.r), .18 + .55 * f) + u_soleil * sp * .7;                    // parois de verre
+  if (u_nuit > .01) { c += a * u_projo * (lm.b * lm.b * 4.) * u_nuit; c += t.a * mix(vec3(1., .58, .26), vec3(1., .88, .66), t.a) * .95 * u_nuit * (v_g == 3 ? 0. : 1.); }
+  c += v_t * v_e * (v_g == 3 ? 1.9 * u_nuit : 1.); c = mix(c, vec3(dot(c, vec3(.33))) * .5 + .42 * (1. - .8 * u_nuit), u_pale);
+  highp float d = distance(v_w, u_cam); float b = 1. - exp(-max(0., (d - u_voile.x) / u_voile.y) * 6.); b = min(1., b * b * b); o = vec4(mix(pow(clamp(c, 0., 1.), vec3(1. / 2.2)), u_brume, b), 1.);
+}`;
+  // Ombre portée au sol, et la nuit la lumière des projecteurs autour du monument.
+  const VMSO = `#version 300 es
+precision highp float; const vec2 K[4] = vec2[4](vec2(0., 0.), vec2(1., 0.), vec2(0., 1.), vec2(1., 1.)); uniform mat4 u_m; uniform vec4 u_boite, u_case; uniform vec2 u_atlas; out vec2 v_l, v_k;
+void main() { vec2 k = K[gl_VertexID]; v_k = k; v_l = (u_case.xy + .5 + k * (u_case.zw - 1.)) / u_atlas; gl_Position = u_m * vec4(mix(u_boite.xy, u_boite.zw, k), .02, 1.); }`;
+  const FMSO = `#version 300 es
+precision mediump float; in highp vec2 v_l, v_k; uniform sampler2D u_lum; uniform vec3 u_projo; uniform float u_ombre, u_nuit; out vec4 o;
+void main() { vec3 q = texture(u_lum, v_l).rgb; vec2 m = min(v_k, 1. - v_k) * 14.; float b = clamp(min(m.x, m.y), 0., 1.), a = max((1. - q.g) * u_ombre, (1. - smoothstep(.45, .97, q.r)) * .42) * b; o = vec4(u_projo * q.b * q.b * 1.5 * u_nuit * b, a); }`;
+  // Le phare des Mamelles, la nuit : deux faisceaux opposés qui tournent, un éclat toutes les cinq secondes.
+  const VFAI = `#version 300 es
+precision highp float; const vec2 K[4] = vec2[4](vec2(0., -1.), vec2(1., -1.), vec2(0., 1.), vec2(1., 1.)); uniform mat4 u_m; uniform vec3 u_o, u_d, u_cam; uniform float u_l; out vec2 v_q;
+void main() { vec2 k = K[gl_VertexID]; vec3 p = u_o + u_d * k.x * u_l, c = normalize(cross(u_d, normalize(u_cam - p))); v_q = k; gl_Position = u_m * vec4(p + c * k.y * (1.1 + k.x * u_l * .055), 1.); }`;
+  const FFAI = `#version 300 es
+precision mediump float; in vec2 v_q; uniform float u_a; out vec4 o;
+void main() { float y = 1. - v_q.y * v_q.y, a = u_a * pow(1. - v_q.x, 1.5) * y * y * (.35 + .65 * exp(-v_q.x * 7.)); o = vec4(vec3(1., .95, .80) * a, 0.); }`;
+  let pfai, Uf = {}, phares = false;
+  function dessineFaisceau(m, z) {
+    phares = false; if (!MON || !reperes || eco || z < 13.6 || lum.nuit < 0.8) return; const cam = position(), t = performance.now() / 1000;
+    for (const h of MON.L) {
+      const F = FEUX_PHARES[h.cle]; if (!F) continue; const [lo, la] = h.ll, kx = KX(la), M = Float32Array.from(matrice(m, lo, la)), w = M[3] * F[0] + M[7] * F[1] + M[11] * F[2] + M[15], X = M[0] * F[0] + M[4] * F[1] + M[8] * F[2] + M[12], Y = M[1] * F[0] + M[5] * F[1] + M[9] * F[2] + M[13]; if (w <= 0 || Math.abs(X) > w * 1.9 || Math.abs(Y) > w * 1.9) continue;
+      const C = [(cam.lng - lo) * kx, (cam.lat - la) * KY, cam.z], v = [C[0] - F[0], C[1] - F[1]], dv = Math.hypot(...v) || 1; phares = true;
+      gl.useProgram(pfai); gl.bindVertexArray(null); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.uniformMatrix4fv(Uf.u_m, false, M); gl.uniform3f(Uf.u_o, ...F); gl.uniform3f(Uf.u_cam, ...C); gl.uniform1f(Uf.u_l, 520); let eclat = 0;
+      for (const s of [0, Math.PI]) { const a = (t / 10) * 2 * Math.PI + s, d = [Math.cos(a), Math.sin(a), -0.012], f = (d[0] * v[0] + d[1] * v[1]) / dv; eclat = Math.max(eclat, Math.pow(Math.max(0, f), 60)); gl.uniform3f(Uf.u_d, ...d); const vb = Math.abs(d[0] * v[0] + d[1] * v[1] + d[2] * (C[2] - F[2])) / Math.hypot(...v, C[2] - F[2]), k = 1 - lisse(0.80, 0.96, vb); if (k <= 0) continue; gl.uniform1f(Uf.u_a, (0.52 + 0.34 * Math.max(0, f)) * k); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }   // vu presque dans l'axe, le faisceau laisse la place à l'éclat
+      const b = (map.getBearing() * Math.PI) / 180, p = (map.getPitch() * Math.PI) / 180, cb = Math.cos(b), sb = Math.sin(b), r = Math.max(3, Math.hypot(...v, C[2] - F[2]) / 60); gl.useProgram(phal); gl.uniformMatrix4fv(Uh.u_m, false, M); gl.uniform3f(Uh.u_dr, cb, -sb, 0); gl.uniform3f(Uh.u_ht, sb * Math.cos(p), cb * Math.cos(p), Math.sin(p)); gl.uniform3f(Uh.u_ver, -sb * Math.sin(p), -cb * Math.sin(p), Math.cos(p)); gl.bindVertexArray(vhal); gl.bindBuffer(gl.ARRAY_BUFFER, bhal); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...F, r * (0.8 + 2.4 * eclat), 1, 0.95, 0.80, 0.5 + 0.9 * eclat]), gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1); gl.bindVertexArray(null); gl.depthMask(true); gl.disable(gl.BLEND);
+    }
+    if (phares) map.triggerRepaint();
+  }
+  const FEUX_PHARES = {};   // clé du monument → place de la lanterne (rempli par la page)
+  let pmon, pmso, Um = {}, Us = {}, MON = null, pretM = null, nmon = 0;
+  let DM = null; const BM = {};   // dernière matrice ; boîtes qui réagissent au doigt
+  const ZM = 12.6;   // visibles de loin, comme des repères
+  function chargeMonuments({ bin, img, lum: L }) {
+    const n = new DataView(bin).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, n))), t0 = 4 + n; MON = { atlas: H.l, L: H.m };
+    for (const h of H.m) {
+      h.vao = gl.createVertexArray(); const vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindVertexArray(h.vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bin, t0 + h.o, h.s * 24), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(bin, t0 + h.o + h.s * 24, (h.n[0] + h.n[1] + h.n[2]) * 2), gl.STATIC_DRAW);
+      for (let k = 0; k < 7; k++) gl.enableVertexAttribArray(k); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 24, 0); gl.vertexAttribIPointer(1, 2, gl.UNSIGNED_BYTE, 24, 6); gl.vertexAttribPointer(2, 2, gl.SHORT, false, 24, 8); gl.vertexAttribPointer(3, 2, gl.UNSIGNED_SHORT, false, 24, 12); gl.vertexAttribPointer(4, 3, gl.BYTE, true, 24, 16); gl.vertexAttribPointer(5, 1, gl.UNSIGNED_BYTE, true, 24, 19); gl.vertexAttribPointer(6, 4, gl.UNSIGNED_BYTE, true, 24, 20);
+      h.projo = h.nuit.map((v) => Math.pow(v / 255, 2.2));
+    }
+    gl.bindVertexArray(null); MON.tex = pileTex(img, 6); MON.lum = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, MON.lum); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, L.width, L.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(L.data.buffer)); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
+  }
+  function dessineMonuments(m, z) {
+    nmon = 0; if (!MON || !reperes || z < ZM) return 0; const cam = position(), c = map.getCenter(), H = map.getCanvas().clientHeight || 800, pxm = (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((c.lat * Math.PI) / 180)), ouv = pxm / H, d0 = 0.5 / Math.tan((36.87 * Math.PI) / 360), n = lum.nuit, V = []; let tri = 0;
+    for (const h of MON.L) {
+      const [lo, la] = h.ll, kx = KX(la), cx = (cam.lng - lo) * kx, cy = (cam.lat - la) * KY, d = Math.max(0, Math.hypot(cx, cy, cam.z) - h.r); if (d * ouv > 9 || (h.r * 2 * H) / (d + h.r) < 9) continue;   // plus loin que la brume, ou minuscule
+      const M = matrice(m, lo, la); let g = 1, dr = 1, b = 1, ht = 1, p = 1; for (const x of [-h.r, h.r]) for (const y of [-h.r, h.r]) for (const e of [0, h.h]) { const w = M[3] * x + M[7] * y + M[11] * e + M[15], X = M[0] * x + M[4] * y + M[8] * e + M[12], Y = M[1] * x + M[5] * y + M[9] * e + M[13]; if (X > -w) g = 0; if (X < w) dr = 0; if (Y > -w) b = 0; if (Y < w) ht = 0; if (w > 0) p = 0; } if (g || dr || b || ht || p) continue;
+      V.push({ h, m: Float32Array.from(M), cx, cy, d, kx });
+    }
+    if (!V.length) return 0; nmon = V.length; V.sort((a, b) => a.d - b.d); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, MON.lum);
+    if (z > 14) { gl.useProgram(pmso); gl.bindVertexArray(null); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1i(Us.u_lum, 1); gl.uniform2fv(Us.u_atlas, MON.atlas); gl.uniform1f(Us.u_nuit, n); gl.uniform1f(Us.u_ombre, lum.ombre * (n > 0.5 ? 0.25 : 1.15) * lisse(14, 14.8, z)); for (const v of V) { gl.uniformMatrix4fv(Us.u_m, false, v.m); gl.uniform4fv(Us.u_boite, v.h.ombre); gl.uniform4fv(Us.u_case, v.h.lum); gl.uniform3fv(Us.u_projo, v.h.projo); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } gl.disable(gl.BLEND); }
+    gl.useProgram(pmon); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, MON.tex); gl.uniform1i(Um.u_img, 0); gl.uniform1i(Um.u_lum, 1); gl.uniform2f(Um.u_atlas, MON.atlas[0] * 16, MON.atlas[1] * 16); for (const k of ['ciel', 'sol', 'soleil', 'dir', 'rue']) gl.uniform3fv(Um['u_' + k], lum[k]); gl.uniform1f(Um.u_nuit, n); gl.uniform1f(Um.u_pale, pale); gl.uniform3fv(Um.u_brume, brume); gl.uniform2f(Um.u_voile, (voile[0] + d0) / ouv, (voile[1] - voile[0]) / ouv);
+    for (const passe of [0, 1]) { gl.depthMask(passe === 1); for (const v of V) {   // d'abord les parvis, posés au sol sans masquer ce qui roule dessus ; puis les volumes
+      const h = v.h, [S0, G, D] = h.n, pres = passe && v.d < 420 && q() < 2; if (!passe && (!S0 || z < 14)) continue; gl.uniformMatrix4fv(Um.u_m, false, v.m); gl.uniform3f(Um.u_cam, v.cx, v.cy, cam.z); gl.uniform3fv(Um.u_projo, h.projo); const tx = cible ? (cible.ll[0] - h.ll[0]) * v.kx : 0, ty = cible ? (cible.ll[1] - h.ll[1]) * KY : 0, bo = (BM[h.cle] || {}).b, chez = cible && cible.lieu && bo && h.cle !== 'gare' && tx > bo[0] - 4 && tx < bo[2] + 4 && ty > bo[1] - 4 && ty < bo[3] + 4;   // le monument qu'on a choisi reste entier
+      if (cible && !chez) gl.uniform4f(Um.u_cible, tx, ty, cible.z, cible.r); else gl.uniform4f(Um.u_cible, 0, 0, 0, 0);
+      const k = passe ? G + (pres ? D : 0) : S0; gl.bindVertexArray(h.vao); gl.drawElements(gl.TRIANGLES, k, gl.UNSIGNED_SHORT, passe ? S0 * 2 : 0); tri += k / 3; } }
+    gl.bindVertexArray(null); gl.depthMask(true); gl.activeTexture(gl.TEXTURE0); return tri;
+  }
+
+  let gl = null, prog, psol, tex = null, vide = null, U = {}, W = {}, travail = null, IDX = null, base = '', actif = true, reperes = true, eco = false, voulus = new Map(), file = [], occupe = 0, lum = LUM.day, lumNom = 'day', heure = 21, cible = null, pale = 0, tMaj = 0, mesure = null, pret = false;
   // Allègement tout seul : si le téléphone peine (moins de 37 images par seconde pendant quelques secondes), la ville se
   // dessine moins loin et avec moins de détails. 0 : tout ; 1 : moins loin ; 2 : sans détails (aussi en mode économie).
   let niveau = 0, cumul = 0, nb = 0, depuis = 0; const q = () => (eco ? 2 : niveau), LOIN = [1250, 900, 680], PRES = [300, 200, 170];
@@ -825,11 +1375,13 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
       return { o, w, h, n: nx * ny };
     };
     const murs = await pile('ville-murs', 1024, 128); await new Promise((r) => setTimeout(r, 30)); const bout = await pile('ville-boutiques', 256, 256);
+    setTimeout(async () => { try { const im = await pile('ville-sols', 512, 512), D = new Uint8Array(im.o.buffer), M = []; for (let c = 0, e = im.w * im.h * 4; c < im.n; c++) for (let k = 0; k < 3; k++) { let t = 0, n = 0; for (let i = c * e + k; i < (c + 1) * e; i += 148) { t += Math.pow(D[i] / 255, 2.2); n++; } M.push(t / n); } pretS = { img: im, moy: M, bruit: await pixels(url('ville-bruit.jpg')) }; map.triggerRepaint(); } catch (e) { console.log('[sol]', e); } }, 60);
     // les voitures se préparent ensuite, sans faire attendre les bâtiments
-    setTimeout(async () => { try { const bin = await (await fetch(url('ville-vehicules.bin'))).arrayBuffer(); pretV = { bin, img: await pile('ville-vehicules', 512, 512, true) }; map.triggerRepaint(); } catch (e) { console.log('[voitures]', e); } }, 400);
+    setTimeout(async () => { try { let mb = await (await fetch(url('ville-monuments.bin'))).arrayBuffer(); const u = new Uint8Array(mb, 0, 2); if (u[0] === 0x1f && u[1] === 0x8b) mb = await new Response(new Blob([mb]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); pretM = { bin: mb, img: await pile('ville-monuments', 512, 512), lum: await pixels(url('ville-monuments-l.png')) }; map.triggerRepaint(); } catch (e) { console.log('[monuments]', e); }
+      try { const bin = await (await fetch(url('ville-vehicules.bin'))).arrayBuffer(); pretV = { bin, img: await pile('ville-vehicules', 512, 512, true) }; map.triggerRepaint(); const g = await (await fetch(url('ville-gens.bin'))).arrayBuffer(); pretG = { bin: g, img: await pile('ville-portes', 256, 384, true) }; map.triggerRepaint(); } catch (e) { console.log('[voitures]', e); } }, 400);
     return { murs, bout };
   }
-  let pretV = null;
+  let pretV = null, pretS = null;
   function pileTex({ o, w, h, n }, an) { const x = gl.getExtension('EXT_texture_filter_anisotropic'), t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.SRGB8_ALPHA8, w, h, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, o); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR); if (x) gl.texParameterf(gl.TEXTURE_2D_ARRAY, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(an, gl.getParameter(x.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); return t; }
   function charge(im) {
     tex = { murs: pileTex(im.murs, 4), bout: pileTex(im.bout, 4) }; vide = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, vide); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, 1, 1, 0, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array([0, 60])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -837,16 +1389,17 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
 
   // ---------- carreaux ----------
   const attente = [], demandes = new Map();   // carreaux fabriqués, à confier à la carte graphique (un par image, pour ne pas saccader) ; carreaux déjà demandés → complets ?
-  const jette = (k, garde) => { const t = T.get(k); if (!t) return; if (!garde) TRAFIC.oublie(k); gl.deleteVertexArray(t.vao); gl.deleteBuffer(t.vbo); gl.deleteBuffer(t.ibo); if (t.sol) gl.deleteTexture(t.sol); T.delete(k); };
+  const jette = (k, garde) => { const t = T.get(k); if (!t) return; if (!garde) { TRAFIC.oublie(k); GENS.oublie(k); } gl.deleteVertexArray(t.vao); gl.deleteBuffer(t.vbo); gl.deleteBuffer(t.ibo); if (t.sol) gl.deleteTexture(t.sol); SOL.jette(t.pres); T.delete(k); };
   function pose({ cle, complet, o }) {
-    demandes.delete(cle); if (!voulus.has(cle)) return; const av = T.get(cle), t0 = av ? av.t0 : performance.now(); jette(cle, true); { const [i, j] = cle.split('_').map(Number); TRAFIC.rues(cle, IDX.lon0 + (i + 0.5) * IDX.step, IDX.lat0 + (j + 0.5) * IDX.step, o.rues, o.larges); }
+    demandes.delete(cle); if (!voulus.has(cle)) return; const av = T.get(cle), t0 = av ? av.t0 : performance.now(); jette(cle, true); { const [i, j] = cle.split('_').map(Number); const lo = IDX.lon0 + (i + 0.5) * IDX.step, la = IDX.lat0 + (j + 0.5) * IDX.step; TRAFIC.rues(cle, lo, la, o.rues, o.larges); if (complet) TRAFIC.gene(cle, TRAFIC.X(lo), TRAFIC.Y(la), KX(14.72) / KX(la), o.gene); if (complet && o.pres) GENS.rue(cle, TRAFIC.X(lo), TRAFIC.Y(la), KX(14.72) / KX(la), o.pres.tours, o.lieux); else GENS.oublie(cle); }
     const vao = gl.createVertexArray(), vbo = gl.createBuffer(), ibo = gl.createBuffer(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, o.s, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, o.i, gl.STATIC_DRAW);
     for (let i = 0; i < 6; i++) gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(0, 4, gl.SHORT, false, 24, 0); gl.vertexAttribPointer(1, 2, gl.SHORT, false, 24, 8); gl.vertexAttribPointer(2, 2, gl.SHORT, false, 24, 12); gl.vertexAttribPointer(3, 3, gl.BYTE, true, 24, 16); gl.vertexAttribIPointer(4, 1, gl.UNSIGNED_BYTE, 24, 19); gl.vertexAttribIPointer(5, 4, gl.UNSIGNED_BYTE, 24, 20); gl.bindVertexArray(null);
     let sol = null, clair = null; if (o.sol) { const n = 560, z = new Uint8Array(o.sol); clair = new Uint8Array(140 * 140 * 2); for (let y = 0, k = 0; y < 140; y++) for (let x = 0; x < 140; x++) { const a = ((y * 4 + 2) * n + x * 4 + 2) * 2; clair[k++] = z[a]; clair[k++] = z[a + 1]; } sol = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, sol); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, n, n, 0, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array(o.sol)); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); }
-    T.set(cle, { complet, n: o.n, vao, vbo, ibo, sol, clair, t0, oct: o.s.byteLength + o.i.byteLength });
+    T.set(cle, { complet, n: o.n, vao, vbo, ibo, sol, clair, pres: o.pres && !solMort ? SOL.pose(o.pres) : null, t0, oct: o.s.byteLength + o.i.byteLength });
   }
-  const pompe = () => { while (occupe < 1 && file.length) { const k = file.shift(), v = voulus.get(k); if (!v || demandes.has(k)) continue; occupe++; demandes.set(k, v.complet); travail.postMessage({ cle: k, complet: v.complet, url: base + k + '.bin.gz?v=3' }); } };
+  const pompe = () => { while (occupe < 1 && file.length) { const k = file.shift(), v = voulus.get(k); if (!v || demandes.has(k)) continue; occupe++; demandes.set(k, v.complet); travail.postMessage({ cle: k, complet: v.complet, est: est(IDX.lon0 + (+k.split('_')[0] + 0.5) * IDX.step), url: base + k + '.bin.gz?v=6' }); } };
+  const est = (lo) => Math.max(0, Math.min(1, (lo + 17.36) / 0.16));   // 0 sur la presqu'île, 1 vers Rufisque et Diamniadio : terre plus rouge, plus d'herbe
   // Carreaux utiles : autour de ce qu'on regarde, et plus loin seulement dans l'axe de la caméra.
   function maj(force) {
     if (!IDX || !travail || !map) return; const now = performance.now(); if (!force && now - tMaj < 200) return; tMaj = now;
@@ -873,20 +1426,37 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
   // cette correction, tout glisserait de 0,7 % de la distance.
   function matrice(m, lng, lat) { const [x, y] = merc(lng, lat), co = Math.cos((lat * Math.PI) / 180), s = 1 / (40075016.7 * co), sy = 1 / (360 * KY * co); for (let i = 0; i < 4; i++) { M4[i] = m[i] * s; M4[4 + i] = -m[4 + i] * sy; M4[8 + i] = m[8 + i] * s; M4[12 + i] = m[i] * x + m[4 + i] * y + m[12 + i]; } return M4; }
   const visible = (m) => { let g = 1, d = 1, b = 1, h = 1, p = 1; for (const x of [-250, 250]) for (const y of [-252, 252]) for (const z of [0, 45]) { const w = m[3] * x + m[7] * y + m[11] * z + m[15], X = m[0] * x + m[4] * y + m[8] * z + m[12], Y = m[1] * x + m[5] * y + m[9] * z + m[13]; if (X > -w) g = 0; if (X < w) d = 0; if (Y > -w) b = 0; if (Y < w) h = 0; if (w > 0) p = 0; } return !(g || d || b || h || p); };
+  // Carreaux à l'écran, avec leur matrice et la caméra dans leur repère (les mêmes pour le sol et pour les bâtiments).
+  function visibles(m, cam, loin) {
+    const L = [], now = performance.now();
+    for (const [k, t] of T) {
+      if (!voulus.has(k)) continue; const [i, j] = k.split('_').map(Number), lo = IDX.lon0 + (i + 0.5) * IDX.step, la = IDX.lat0 + (j + 0.5) * IDX.step, mm = matrice(m, lo, la); if (!visible(mm)) continue;
+      const kx = KX(la), cx = (cam.lng - lo) * kx, cy = (cam.lat - la) * KY, d = Math.hypot(Math.max(0, Math.abs(cx) - 245), Math.max(0, Math.abs(cy) - 250)); if (d > loin) continue;
+      const age = Math.min(1, (now - t.t0) / 650); L.push({ t, m: Float32Array.from(mm), d, cx, cy, lo, la, kx, age, p: 1 - Math.pow(1 - age, 3) });
+    }
+    return L;
+  }
+  // Le sol vu de près (carte/sol.js) : une couche à part, sous les voies, les couloirs et les itinéraires.
+  const LOIN_SOL = [1250, 900, 0];
+  function renderSol(_, m) {
+    if (pretS) { SOL.charge(pileTex(pretS.img, 3), pretS.moy, pretS.bruit); pretS = null; }
+    const z = map.getZoom(), qual = q(); if (!actif || !tex || !SOL.pret() || !T.size || !LOIN_SOL[qual] || z < 15) return;
+    const cam = position(), loin = LOIN_SOL[qual], H = map.getCanvas().clientHeight || 800, c0 = map.getCenter(), pxm = (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((c0.lat * Math.PI) / 180)), ouv = pxm / H, d0 = 0.5 / Math.tan((36.87 * Math.PI) / 360), mod = (v) => ((v % 96) + 96) % 96;
+    const L = visibles(m, cam, loin); for (const v of L) { v.dx = (IDX.step * v.kx) / 2; v.dy = (IDX.step * KY) / 2; v.ox = mod((v.lo - IDX.lon0) * v.kx); v.oy = mod((v.la - IDX.lat0) * KY); v.est = est(v.lo); v.pente = v.est > 0 && v.est < 1 ? 1 / (0.16 * v.kx) : 0; }
+    if (SOL.dessine({ L, z, lum, pale, brume, voile: [(voile[0] + d0) / ouv, (voile[1] - voile[0]) / ouv], cam, portee: [loin * 0.62, loin * 0.97], vide, pixel: Math.tan((36.87 * Math.PI) / 360) * 2 / H })) map.triggerRepaint();
+  }
   function render(_, m) {
     if (pretV && tex) { chargeVehicules(pretV); pretV = null; }
-    { const z = map.getZoom(), la = map.getCenter().lat; if (actif && tex && T.size) prepareVehicules(m, z, position(), (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((la * Math.PI) / 180))); else { VUS = []; NV = 0; } }
+    if (pretG && tex) { chargeGens(pretG); pretG = null; }
+    if (pretM && tex) { chargeMonuments(pretM); pretM = null; }
+    { const z = map.getZoom(), la = map.getCenter().lat; if (actif && tex && T.size) prepareVehicules(m, z, position(), (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((la * Math.PI) / 180))); else { VUS = []; NV = 0; } if (actif && z > ZG) prepareGens(m, z, position()); else LG = []; if ((ouvertes.length || LG.length) && !NV) { const c = map.getCenter(); MV.set(matrice(m, c.lng, c.lat)); } }
     dessineNappes(m);
     if (!tex) { if (pret) { charge(pret); pret = false; map.triggerRepaint(); } return; }
     if (attente.length) { attente.sort((a, b) => (voulus.get(a.cle)?.d ?? 1e9) - (voulus.get(b.cle)?.d ?? 1e9)); pose(attente.shift()); maj(true); if (attente.length) map.triggerRepaint(); }
-    const z = map.getZoom(); if (!actif || z < Z0 || !T.size) return;
+    DM = Array.from(m); const z = map.getZoom(), tm = dessineMonuments(m, z); if (!actif || z < Z0 || !T.size) { dessineFaisceau(m, z); mesure = mesure && { ...mesure, triangles: Math.round(tm), monuments: nmon }; return; }
     const cam = position(), now = performance.now(), entree = Math.min(1, (z - Z0) / 0.7), H = map.getCanvas().clientHeight || 800, c0 = map.getCenter(), pxm = (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((c0.lat * Math.PI) / 180));
     const qual = q(), loin = LOIN[qual], portee = [loin * 0.72, loin], L = []; let anime = false, tri = 0;
-    for (const [k, t] of T) {
-      if (!voulus.has(k)) continue; const [i, j] = k.split('_').map(Number), lo = IDX.lon0 + (i + 0.5) * IDX.step, la = IDX.lat0 + (j + 0.5) * IDX.step, mm = matrice(m, lo, la); if (!visible(mm)) continue;
-      const kx = KX(la), cx = (cam.lng - lo) * kx, cy = (cam.lat - la) * KY, d = Math.hypot(Math.max(0, Math.abs(cx) - 245), Math.max(0, Math.abs(cy) - 250)); if (d > portee[1]) continue;
-      const age = Math.min(1, (now - t.t0) / 650); if (age < 1) anime = true; L.push({ t, m: Float32Array.from(mm), d, cx, cy, lo, la, kx, p: 1 - Math.pow(1 - age, 3) });
-    }
+    for (const v of visibles(m, cam, portee[1])) { if (v.age < 1) anime = true; L.push(v); }
     L.sort((a, b) => a.d - b.d); if (!L.length) return;
     const pousse = entree * entree * (3 - 2 * entree), n = lum.nuit, ouv = pxm / H, d0 = 0.5 / Math.tan((36.87 * Math.PI) / 360);
     // sol : ombres et lueurs
@@ -898,12 +1468,13 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
     gl.disable(gl.BLEND); gl.depthMask(true); gl.useProgram(prog); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex.murs); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex.bout);
     gl.uniform1i(U.u_murs, 0); gl.uniform1i(U.u_bout, 1); gl.uniform1i(U.u_i, 2); gl.activeTexture(gl.TEXTURE2); for (const k of ['ciel', 'sol', 'soleil', 'dir', 'rue']) gl.uniform3fv(U['u_' + k], lum[k]); gl.uniform1f(U.u_nuit, n); gl.uniform1f(U.u_allume, heure >= 18 && heure < 23 ? 0.62 : heure >= 23 || heure < 1 ? 0.36 : heure < 5 ? 0.12 : 0.3); gl.uniform1f(U.u_pale, pale); gl.uniform1f(U.u_plafond, cible ? cible.h : 60); gl.uniform2fv(U.u_portee, portee); gl.uniform3fv(U.u_brume, brume); gl.uniform2f(U.u_voile, (voile[0] + d0) / ouv, (voile[1] - voile[0]) / ouv);
     for (const q of L) {
-      const { t } = q, near = t.complet && q.d < PRES[qual], [F, R, N, D] = t.n; gl.uniformMatrix4fv(U.u_m, false, q.m); gl.uniform3f(U.u_cam, q.cx, q.cy, cam.z); gl.uniform1f(U.u_pousse, pousse * q.p);
+      const { t } = q, dt = Math.hypot(q.d, cam.z), cote = t.complet && q.d < PRES[qual], near = cote && dt < 640, moyen = cote && !near && qual < 2 && dt < 1250, [F, R, N, D] = t.n;   // vu de très haut, les détails ne servent à rien ; entre les deux, on garde les arbres et les toits
+      gl.uniformMatrix4fv(U.u_m, false, q.m); gl.uniform3f(U.u_cam, q.cx, q.cy, cam.z); gl.uniform1f(U.u_pousse, pousse * q.p);
       if (cible) gl.uniform4f(U.u_cible, (cible.ll[0] - q.lo) * q.kx, (cible.ll[1] - q.la) * KY, cible.z, cible.r); else gl.uniform4f(U.u_cible, 0, 0, 0, 0);
       if (n > 0.01) gl.bindTexture(gl.TEXTURE_2D, t.sol || vide);
-      gl.bindVertexArray(t.vao); const [a, b] = near && qual < 2 ? [F, R + N + D] : near ? [F, R + N] : [0, F + R]; gl.drawElements(gl.TRIANGLES, b, gl.UNSIGNED_INT, a * 4); tri += b / 3;
+      gl.bindVertexArray(t.vao); const [a, b] = near && qual < 2 ? [F, R + N + D] : near ? [F, R + N] : [0, F + R]; gl.drawElements(gl.TRIANGLES, b, gl.UNSIGNED_INT, a * 4); tri += b / 3; if (moyen) { gl.drawElements(gl.TRIANGLES, D, gl.UNSIGNED_INT, (F + R + N) * 4); tri += D / 3; }
     }
-    const tv = dessineVehicules(cam, ouv, d0); gl.bindVertexArray(null); mesure = { vehicules: NV, carreaux: L.length, triangles: Math.round(tri + tv), memoire: Math.round([...T.values()].reduce((s, t) => s + t.oct, 0) / 1e5) / 10 };
+    const tv = dessineVehicules(cam, ouv, d0) + (gens && (LG.length || ouvertes.length) ? dessineGens(cam, ouv, d0) : 0); dessineVitres(m, cam, z); dessineFaisceau(m, z); gl.bindVertexArray(null); mesure = { vehicules: NV, gens: LG.length, portes: ouvertes.length, carreaux: L.length, triangles: Math.round(tri + tv + tm), monuments: nmon, memoire: Math.round([...T.values()].reduce((s, t) => s + t.oct, 0) / 1e5) / 10 };
     if (anime) map.triggerRepaint();
   }
   let brume = [0.945, 0.925, 0.886], voile = [1, 9];
@@ -911,18 +1482,21 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
     onAdd(_, g) { gl = g; prog = compile(VS, FS); U = unif(prog); psol = compile(VSOL, FSOL); W = unif(psol); gl.useProgram(prog); gl.uniform3fv(U.u_teintes, new Float32Array(TEINTES.flatMap(lin))); gl.useProgram(null);
       pnap = compile(VNAP, FNAP); Unap = unif(pnap); vnap = gl.createVertexArray(); bnap = gl.createBuffer(); gl.bindVertexArray(vnap); gl.bindBuffer(gl.ARRAY_BUFFER, bnap); for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 64, i * 16); gl.vertexAttribDivisor(i, 1); } gl.bindVertexArray(null);
       const inst = (n) => { const v = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); for (let i = 0; i < n; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, n * 16, i * 16); gl.vertexAttribDivisor(i, 1); } gl.bindVertexArray(null); return [v, b]; };
-      pveh = compile(VVEH, FVEH); Uv = unif(pveh); pomb = compile(VOMB, FOMB); Uo = unif(pomb); phal = compile(VHAL, FHAL); Uh = unif(phal); bins = gl.createBuffer(); [vomb, bomb] = inst(3); [vhal, bhal] = inst(2); },
-    render };
+      pveh = compile(VVEH, FVEH); Uv = unif(pveh); pomb = compile(VOMB, FOMB); Uo = unif(pomb); phal = compile(VHAL, FHAL); Uh = unif(phal); bins = gl.createBuffer(); pgen = compile(VGEN, FGEN); Ug = unif(pgen); ppor = compile(VPOR, FPOR); Up = unif(ppor); bgen = gl.createBuffer(); bpor = gl.createBuffer(); pvit = compile(VVIT, FVIT); Uw = unif(pvit); pmon = compile(VMON, FMON); Um = unif(pmon); pmso = compile(VMSO, FMSO); Us = unif(pmso); pfai = compile(VFAI, FFAI); Uf = unif(pfai); [vomb, bomb] = inst(4); [vhal, bhal] = inst(2); },
+    render(g, m) { if (pannes > 8) return; try { render(g, m); } catch (e) { if (!pannes++) console.log('[ville]', e); } } };
+  // Un souci dans le sol (vieux téléphone, matériel graphique capricieux) ne doit jamais empêcher la carte ni la ville de s'afficher.
+  let solMort = false, pannes = 0; const sansSol = (e) => { solMort = true; console.log('[sol]', e); };
+  const coucheSol = { id: 'ville-sol', type: 'custom', renderingMode: '2d', slot: 'middle', onAdd(_, g) { gl = g; try { SOL.prepare(g, compile, unif); } catch (e) { sansSol(e); } }, render(g, m) { if (solMort) return; try { renderSol(g, m); } catch (e) { sansSol(e); } } };
   return {
-    couche, maj, rythme,
+    couche, coucheSol, maj, rythme,
     // Démarre la ville : `src` est le code du worker, `url` donne l'adresse d'un fichier (images et carreaux).
     async demarre(src, url) {
       if (typeof DecompressionStream === 'undefined' || typeof createImageBitmap === 'undefined') return;   // vieux téléphone : la carte reste sans bâtiments
       travail = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); travail.onmessage = (e) => { occupe--; const { cle, o, err } = e.data; if (!err && voulus.has(cle)) { attente.push(e.data); map.triggerRepaint(); } else { if (err) console.log('[ville]', cle, err); setTimeout(() => demandes.delete(cle), err ? 8000 : 0); } pompe(); };
-      base = url('ville/'); const j = await (await cachedFetch(url('ville/index.json') + '?v=3')).json(); j.set = new Set(j.carreaux.split(' ')); IDX = j; pret = await images(url); map.triggerRepaint(); map.on('move', () => maj()); map.on('moveend', () => maj(true)); maj(true);
+      base = url('ville/'); const j = await (await cachedFetch(url('ville/index.json') + '?v=6')).json(); j.set = new Set(j.carreaux.split(' ')); IDX = j; pret = await images(url); map.triggerRepaint(); map.on('move', () => maj()); map.on('moveend', () => maj(true)); maj(true);
     },
     ambiance(p, h) { lumNom = p; lum = LUM[p] || LUM.day; heure = h ?? heure; map && map.triggerRepaint(); },
-    regle(o) { if ('actif' in o) actif = o.actif; if ('eco' in o) eco = o.eco; if ('pale' in o) pale = o.pale; if ('brume' in o) brume = o.brume; if ('voile' in o) voile = o.voile; if ('circule' in o) { circule = o.circule; if (!circule) TRAFIC.vide(); } maj(true); map.triggerRepaint(); },
+    regle(o) { if ('actif' in o) actif = o.actif; if ('reperes' in o) reperes = o.reperes; if ('eco' in o) eco = o.eco; if ('pale' in o) pale = o.pale; if ('brume' in o) brume = o.brume; if ('voile' in o) voile = o.voile; if ('circule' in o) { circule = o.circule; if (!circule) TRAFIC.vide(); } maj(true); map.triggerRepaint(); },
     suit(c) { cible = c; },
     // lumières au sol des trains et des bus : [lng, lat, cap (rad), échelle en long, en large, modèle]
     feux(l) { nappes = l; },
@@ -930,8 +1504,25 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
     rames(l) { rames = l; },
     // tracés du BRT et du TER : ni stationnement ni arrêt dessus
     couloirs(l) { TRAFIC.couloirs(l); },
+    // les monuments : feux des phares, et boîtes qui réagissent au doigt
+    monuments(L) { for (const m of L) { if (m.feu) FEUX_PHARES[m.cle] = m.feu; BM[m.cle] = m; } },
+    // le monument sous le doigt (pixels de l'écran), le plus proche s'il y en a plusieurs
+    touche(px, py) {
+      if (!MON || !DM || !reperes) return null; const cv = map.getCanvas(), W = cv.clientWidth, H = cv.clientHeight; let best = null, bd = 1e9;
+      for (const h of MON.L) {
+        const b = BM[h.cle]; if (!b || !b.b) continue; const [x0, y0, x1, y1, hh] = b.b, M = matrice(DM, h.ll[0], h.ll[1]), P = []; let w0 = 0, ok = true;
+        for (const z of [0, hh]) for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) { const w = M[3] * x + M[7] * y + M[11] * z + M[15]; if (w <= 0) ok = false; w0 += w / 8; P.push([((M[0] * x + M[4] * y + M[8] * z + M[12]) / w + 1) * W / 2, (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / w) * H / 2]); }
+        if (!ok || w0 >= bd) continue; const dedans = (Q) => { let c = false; for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) { const a = Q[i], e = Q[j]; if ((a[1] > py) !== (e[1] > py) && px < ((e[0] - a[0]) * (py - a[1])) / (e[1] - a[1]) + a[0]) c = !c; } return c; };
+        if ([[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]].some((f) => dedans(f.map((i) => P[i])))) { best = b; bd = w0; }
+      }
+      return best;
+    },
     // des voitures roulent-elles à l'écran ? (la carte doit alors se redessiner)
-    roule: () => NV > 0,
+    roule: () => NV > 0 || LG.length > 0 || ouvertes.length > 0 || SOL.vagues(),
+    // quais du BRT en rectangles : leurs vitres
+    vitres(l) { VITRES = l; },
+    // portes à dessiner : [lng, lat, cap (rad), 0 TER ou 1 BRT, place le long de la caisse, côté, ouverture, voyant]
+    portes(l) { ouvertes = actif ? l : []; },
     etat: () => ({ ...mesure, prets: T.size, voulus: voulus.size, attente: attente.length, file: file.length, images: !!tex, lum: lumNom, niveau, trafic: TRAFIC.etat() }),
   };
 })();
@@ -991,6 +1582,51 @@ function disc(c, m) {
 // Position et cap (sens de marche) d'un point du véhicule, dkm en avant de son milieu.
 // BRT : sur la vraie voie de son sens (OpenStreetMap), calée station par station sur le km de la ligne.
 // Km, le long d'une voie mesurée, du point de la voie le plus proche de (lng, lat).
+// Accostage : le tracé d'OpenStreetMap passe 2 à 5 m trop loin des quais du BRT. Près de chaque station, la voie s'en
+// approche en douceur : le bus vient se ranger le long du quai, portes contre lui, comme en vrai.
+const BORD_BRT = 1.42;   // du milieu du bus au bord du quai
+let QUAIS = [];   // quais du BRT, en rectangles
+function rectQuai(ring, voies) {   // rectangle d'un quai, avec les mêmes règles que scripts/brt/stations.py (qui le dessine)
+  let P = ring.map(([la, lo]) => [lo, la]); if (P.length > 3 && P[0].join() === P[P.length - 1].join()) P = P.slice(0, -1);
+  const c = [0, 1].map((i) => P.reduce((s, p) => s + p[i], 0) / P.length), kx = 111320 * Math.cos((c[1] * Math.PI) / 180), q = P.map((p) => [(p[0] - c[0]) * kx, (p[1] - c[1]) * 110574]);
+  const S = (i, j) => q.reduce((s, p) => s + p[i] * p[j], 0), a = 0.5 * Math.atan2(2 * S(0, 1), S(0, 0) - S(1, 1)), ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux, U = q.map((p) => p[0] * ux + p[1] * uy), V = q.map((p) => p[0] * vx + p[1] * vy);
+  let v0 = Math.min(...V), v1 = Math.max(...V); if (v1 - v0 < 2.6) { const vm = (v0 + v1) / 2; let bd = 1e18, bs = 1; for (const [lo, la] of voies) { const x = (lo - c[0]) * kx, y = (la - c[1]) * 110574, d = x * x + y * y; if (d < bd) { bd = d; bs = Math.sign(x * vx + y * vy) || 1; } } [v0, v1] = bs > 0 ? [vm - 2.6, vm] : [vm, vm + 2.6]; }
+  return { c, kx, ux, uy, vx, vy, u0: Math.min(...U), u1: Math.max(...U), v0, v1 };
+}
+function accoste(Lo, kms, quais) {
+  const bord = (k) => { const { ll } = at(k, 0, Lo); let b = null; for (const r of quais) { const x = (ll[0] - r.c[0]) * r.kx, y = (ll[1] - r.c[1]) * 110574, u = x * r.ux + y * r.uy, v = x * r.vx + y * r.vy; if (u < r.u0 - 3 || u > r.u1 + 3) continue; const n = v < (r.v0 + r.v1) / 2 ? 1 : -1, e = n > 0 ? r.v0 - v : v - r.v1; if (e < 12 && (!b || e < b.e)) b = { e, n, r }; } return b; };
+  const S = kms.map((k) => ({ k, b: bord(k) })).filter((s) => s.b), K = new Set(Lo.C), P = [], C = [], doux = (x) => { const t = Math.max(0, Math.min(1, (70 - x) / 48)); return t * t * (3 - 2 * t); };
+  for (const { k } of S) for (let s = -72; s <= 72; s += 4) if (k + s / 1000 > 0 && k + s / 1000 < Lo.L) K.add(k + s / 1000);
+  for (const k of [...K].sort((a, b) => a - b)) { const { ll } = at(k, 0, Lo), p = [...ll]; for (const s of S) { const d = (k - s.k) * 1000; if (Math.abs(d) > 70) continue; const b = bord(s.k + Math.max(-24, Math.min(24, d)) / 1000) || s.b, m = (b.e - BORD_BRT) * b.n * doux(Math.abs(d)); p[0] += (b.r.vx * m) / b.r.kx; p[1] += (b.r.vy * m) / 110574; } P.push(p); C.push(k); }
+  return { ...Lo, P, C };
+}
+// ---------- Repères des quais, pour les voyageurs (carte/gens.js) ----------
+const PORTES_TER = [-28.4, -22.8, -13.9, -4.1, 4.1, 13.9, 22.8, 28.4], PORTES_BRT = [3.34, -0.8, -3.77, -5.75];   // milieu de chaque porte, depuis le milieu du train ou du bus
+const MONDE = { Dakar: 1.7, Colobane: 1.25, Thiaroye: 1.3, Rufisque: 1.35, Diamniadio: 1.15, AIBD: 1.1, Petersen: 1.5, 'Papa Gueye Fall': 1.3, 'Grande Mosquée': 1.25, 'Croisement 22': 1.2, 'Préfecture de Guédiawaye': 1.4 };
+function poseQuais(m) {
+  const len = (4 * CAR_M) / 1000, POLES = ['Colobane', 'Thiaroye', 'Rufisque', 'Diamniadio'], rad = Math.PI / 180;
+  for (const st of m.stations) for (const d of ['out', 'back']) {
+    const lane = LN['TER_' + d]; if (!lane) continue; const tete = st.km < 0.01, fin = tete || st.km > line.L - 0.01, km = fin ? (tete ? len / 2 : line.L - len / 2) : st.km, p = at(laneKm('TER', d, km), 0, lane), b = p.brg * rad, r = [Math.cos(b), -Math.sin(b)];
+    const a2 = at(laneKm('TER', 'out', km), 0, LN.TER_out), b2 = at(laneKm('TER', 'back', km), 0, LN.TER_back), gap = Math.hypot((a2.ll[0] - b2.ll[0]) * 111320 * Math.cos(a2.ll[1] * rad), (a2.ll[1] - b2.ll[1]) * 110574), bord = fin ? 3.77 - gap / 2 : 1.47, s = d === 'out' ? 1 : -1, depart = fin && tete === (d === 'out');
+    const bat = [[2.6, 5.6, 0.62], [2.6, 3.4, 0.62]], bat2 = [[-2.4, 5.6, 0.62], [-2.4, 3.4, 0.62]], sous = [[19.6 * s, 3.15, -2.4], [26.4 * s, 3.15, 0.62], [26.6 * s, 2, 0.62]], pont = [[26.8 * s, -(6.1 + gap), 7.45], [26.8 * s, 3.15, 7.45], [25.2 * s, 3.15, 7.1], [15.6 * s, 3.15, 0.62], [15 * s, 2, 0.62]], hall = (q) => { const h = depart ? -1 : 1; return [[66 * h, q, 0.62], [48 * h, 2.4, 0.62]]; };
+    GENS.quai({ cle: 'TER|' + st.name + '|' + d, ligne: 'TER', gare: st.name, km: st.km, dir: d, ll: p.ll, o: [TRAFIC.X(p.ll[0]) + r[0] * bord, TRAFIC.Y(p.ll[1]) + r[1] * bord], e: [Math.sin(b), Math.cos(b)], n: r, h: 0.62, x0: -41, x1: 41, portes: PORTES_TER, attente: [1.15, 2.7], passages: null, monde: MONDE[st.name] || 0.8, depart, arrivee: fin && !depart,
+      acces: fin ? [hall(1.2), hall(4), hall(-1.5)] : POLES.includes(st.name) ? (d === 'out' ? [bat, bat2, pont] : [pont]) : d === 'out' ? [bat, bat2, sous] : [sous] });
+  }
+  if (m.brt) m.brt.stations.forEach((st, i) => { for (const d of ['out', 'back']) {
+    const lane = LN['BRT_' + d]; if (!lane?.anchors) continue; const p = at(laneKm('BRT', d, i === 0 ? 0.00925 : i === m.brt.stations.length - 1 ? LN.BRT.L - 0.00925 : st.km), 0, lane), b = p.brg * rad, h = [Math.sin(b), Math.cos(b)]; let q = null, dq = 9;
+    for (const r of QUAIS) { const x = (p.ll[0] - r.c[0]) * r.kx, y = (p.ll[1] - r.c[1]) * 110574, u = x * r.ux + y * r.uy, v = x * r.vx + y * r.vy; if (u < r.u0 - 3 || u > r.u1 + 3) continue; const n = v < (r.v0 + r.v1) / 2 ? 1 : -1, e = n > 0 ? r.v0 - v : v - r.v1; if (e < dq) { dq = e; q = { r, n, u }; } } if (!q) continue;
+    const { r, n } = q, s = r.ux * h[0] + r.uy * h[1] > 0 ? 1 : -1, xs = [(r.u0 - q.u) * s, (r.u1 - q.u) * s].sort((a, c) => a - c), larg = r.v1 - r.v0, N = Math.max(2, Math.round((r.u1 - r.u0 - 1.5) / 6) + 1), L = (r.u1 - r.u0 - 1.5) / (N - 1), bout = (x, g) => [[x + 6.5 * g, larg / 2, 0], [x + 4.4 * g, larg / 2, 0], [x + 0.1 * g, larg / 2, 0.35], [x - 1.4 * g, larg / 2, 0.35]];
+    GENS.quai({ cle: 'BRT|' + st.name + '|' + d, ligne: 'BRT', gare: st.name, km: st.km, dir: d, ll: p.ll, o: [TRAFIC.X(p.ll[0]) + r.vx * n * dq, TRAFIC.Y(p.ll[1]) + r.vy * n * dq], e: [r.ux * s, r.uy * s], n: [r.vx * n, r.vy * n], h: 0.35, x0: xs[0], x1: xs[1], portes: PORTES_BRT, attente: larg > 3.5 ? [0.85, larg / 2] : [0.8, 1.75], passages: Array.from({ length: N - 1 }, (_, j) => (r.u0 + 0.75 + L * (j + 0.5) - q.u) * s).sort((a, c) => a - c), monde: MONDE[st.name] || 0.85, depart: (i === 0) === (d === 'out') && (i === 0 || i === m.brt.stations.length - 1), arrivee: (i === 0 && d === 'back') || (i === m.brt.stations.length - 1 && d === 'out'), acces: [bout(xs[1], 1), bout(xs[0], -1)] });
+  } });
+}
+// Les arrêts de chaque véhicule sont dans son parcours ; pour les trains encore loin, on demande à l'appli les prochains passages.
+let garesDem = '', garesT = 0;
+function demandeGares(now) {
+  if (map.getZoom() < 16.5 || !INAPP) return; const c = map.getCenter(), x = TRAFIC.X(c.lng), y = TRAFIC.Y(c.lat), L = [...new Set([...GENS.quais().values()].filter((q) => Math.hypot(q.o[0] - x, q.o[1] - y) < 340).map((q) => q.gare))], cle = L.join('|');
+  if (!L.length || (cle === garesDem && now - garesT < 10000)) return; garesDem = cle; garesT = now; send({ type: 'gares', list: L });
+}
+const passagesTrains = () => { const now = Date.now(), c = map.getCenter(), x = TRAFIC.X(c.lng), y = TRAFIC.Y(c.lat); for (const t of trains.values()) for (const [km, arr, dep] of t.plan?.q || []) { const cle = lidOf(t) + '|' + GARE_KM[lidOf(t)]?.get(km) + '|' + t.dir, q = GENS.quais().get(cle); if (q && Math.hypot(q.o[0] - x, q.o[1] - y) < 600) GENS.passage(cle, { arr, dep }, now); } };
+const GARE_KM = {};
 function projKm(Lo, lng, lat) {
   const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110574;
   let best = Infinity, km = 0;
@@ -1104,11 +1740,16 @@ function baseOf(t, mpp, w) {
 }
 const LINE_W = ['interpolate', ['linear'], ['zoom'], 10, 1.8, 13, 2.4, 16, 3.2, 17, 4];   // trait de chaque voie
 const BASE_Z = 17;   // au-delà, plus de socle : la rame est à sa taille réelle, sur ses rails
+// Portes de chaque voiture : [place le long de la caisse, côté (1 : droite, -1 : gauche)]. Le TER ouvre à droite, le BRT à gauche.
+const PORTES = { 'ter-head': [[-4.2, 1], [1.4, 1]], 'ter-mid': [[-4.9, 1], [4.9, 1]], 'ter-tail': [[-4.2, -1], [1.4, -1]], 'bus-avant': [[-0.11, -1], [-4.25, -1]], 'bus-arriere': [[2.03, -1], [0.05, -1]] };
 function drawTrains() {
   if (!line || !map.getSource('trains')) return;
-  const f = [], seg = [], feux = [], sombre = night(), z = map.getZoom(), mpp = mppAt(z), turn = map.getBearing();
+  const f = [], seg = [], feux = [], portes = [], mur = Date.now(), sombre = night(), z = map.getZoom(), mpp = mppAt(z), turn = map.getBearing();
   for (const t of trains.values()) if (!t.hidden && !(seul && z < 15.6 && !seul.has(t.key))) {
     const caisses = carsOf(t, z); f.push(...caisses);
+    // à quai : les portes suivent l'horaire (jamais une minuterie), et seulement si la rame est vraiment immobile
+    const arret = z > 16.9 && disp.trains !== false && Math.abs(t.corr || 0) < 0.0006 && t.plan?.q?.find((q) => mur >= q[1] && mur <= q[2]), e = arret && GENS.portes(mur, arret[1], arret[2], lidOf(t));
+    if (e && (e.o > 0 || e.lampe)) for (const q of caisses) for (const [x, c] of PORTES[q.properties.model] || []) portes.push([...q.geometry.coordinates, ((q.properties.rot - ROT_OFF) * Math.PI) / 180, lidOf(t) === 'BRT' ? 1 : 0, x, c, e.o, e.lampe]);
     if (sombre && disp.trains !== false) { const s = sizeAt(z, kindOf(t)); for (const q of caisses) feux.push([...q.geometry.coordinates, ((q.properties.rot - ROT_OFF) * Math.PI) / 180, s.x, s.y, q.properties.model]); }
     // Point d'accroche de l'étiquette (prochaine gare et heure) : au bout du véhicule le plus haut à l'écran, ou à son
     // milieu s'il est en travers, pour qu'elle se pose au-dessus sans jamais le couvrir.
@@ -1116,7 +1757,7 @@ function drawTrains() {
     f.push({ type: 'Feature', properties: { key: t.key, model: 'point', next: t.next || '', lid: lidOf(t) }, geometry: { type: 'Point', coordinates: posAt(t, ((t.len / 2) * c * Math.abs(c)) / 1000, t.mid, t.side).ll } });
     if (z < BASE_Z) seg.push(baseOf(t, mpp, lerpAt(SZ, SIZE[kindOf(t)].W, z) + 4));
   }
-  map.getSource('trains').setData({ type: 'FeatureCollection', features: f }); VILLE.feux(feux); if (z > 15.5) VILLE.rames(f.filter((q) => q.properties.model.startsWith('bus-')).map((q) => [...q.geometry.coordinates, ((q.properties.rot - ROT_OFF) * Math.PI) / 180, q.properties.key + q.properties.model]));
+  map.getSource('trains').setData({ type: 'FeatureCollection', features: f }); VILLE.feux(feux); VILLE.portes(portes); if (z > 15.5) VILLE.rames(f.filter((q) => q.properties.model.startsWith('bus-')).map((q) => [...q.geometry.coordinates, ((q.properties.rot - ROT_OFF) * Math.PI) / 180, q.properties.key + q.properties.model]));
   if (map.getSource('trains-seg')) map.getSource('trains-seg').setData({ type: 'FeatureCollection', features: seg });
 }
 // Lissage : chaque rame glisse vers sa position cible au lieu de sauter toutes les 2 s.
@@ -1171,6 +1812,7 @@ function tick() {
     map.jumpTo({ center: [cur.lng + (center[0] - cur.lng) * eo, cur.lat + (center[1] - cur.lat) * eo], bearing: fBrg, zoom: z + (zt - z) * ei, pitch: p + (pt - p) * ei, padding: { top: 0, bottom: padBottom, left: 0, right: 0 } });
   } else fT = 0;
   regardVille(nowT, t);
+  if (nowT - (tick.g || 0) > 1000) { tick.g = nowT; if (map.getZoom() > 16.5) { passagesTrains(); demandeGares(nowT); } }
   if (VILLE.roule() && nowT - (tick.v || 0) > (disp.eco ? 48 : 30)) { tick.v = nowT; map.triggerRepaint(); }   // les voitures avancent même quand aucun train ne bouge
   requestAnimationFrame(tick);
 }
@@ -1179,10 +1821,10 @@ function tick() {
 let gareVue = null, regard = null;
 function regardVille(nowT, t) {
   const veh = gui ? gui.phase === 'bord' && gui.key && trains.get(gui.key) : t, dt = Math.min(0.1, (nowT - (regardVille.t || nowT)) / 1000); regardVille.t = nowT;
-  const v = veh && !veh.hidden && line ? { ll: posAt(veh, 0, shownKm(veh, lenOf(veh) / 2000)).ll, z: 2.6, r: 24, h: 60 } : gui && moi && gui.phase !== 'bord' ? { ll: ouMoi(nowT), z: 1.2, r: gui.phase === 'marche' ? 15 : 22, h: gui.phase === 'marche' ? 3.3 : 60 } : gareVue && !gui ? { ll: gareVue, z: 3, r: 46, h: 60 } : null;
+  const v = veh && !veh.hidden && line ? { ll: posAt(veh, 0, shownKm(veh, lenOf(veh) / 2000)).ll, z: 2.6, r: 24, h: 60 } : gui && moi && gui.phase !== 'bord' ? { ll: ouMoi(nowT), z: 1.2, r: gui.phase === 'marche' ? 15 : 22, h: gui.phase === 'marche' ? 3.3 : 60 } : gareVue && !gui ? { ll: gareVue, z: 3, r: 46, h: 60, lieu: true } : null;
   if (!v && !regard) return;
   if (!regard) regard = { ...v, r: 0.1, h: 60 };
-  const k = calm ? 1 : 1 - Math.exp(-dt / 0.28); if (v) { regard.ll = v.ll; regard.z = v.z; } regard.r += ((v ? v.r : 0) - regard.r) * k; regard.h += ((v ? v.h : 60) - regard.h) * k;
+  const k = calm ? 1 : 1 - Math.exp(-dt / 0.28); if (v) { regard.ll = v.ll; regard.z = v.z; regard.lieu = !!v.lieu; } regard.r += ((v ? v.r : 0) - regard.r) * k; regard.h += ((v ? v.h : 60) - regard.h) * k;
   if (!v && regard.r < 0.4) regard = null;
   VILLE.suit(regard);
 }
@@ -1282,12 +1924,14 @@ function jusquAuxHeurtoirs(C, debut, m = 5.6) {
 }
 // Ombres au sol : le jour seulement. Mapbox les peint après les véhicules ; la nuit, elles assombrissaient par à-coups les
 // nappes de lumière posées à 5 cm du sol (phares et vitres qui scintillaient quand le train roule).
-const ombres = () => { const on = !disp.eco && !night(); for (const id of ['trains', 'lm', 'quais']) if (map.getLayer(id)) map.setPaintProperty(id, 'model-cast-shadows', on); };
+// Les monuments (scripts/monuments/dakar.py) : leur place et leur nom ; ils sont dessinés par carte/ville.js.
+const MONUMENTS = [{"cle":"gare","nom":"Gare de Dakar","ll":[-17.433386,14.675618],"h":18.4,"r":65.1,"b":[-26,-51,35,22,18]},{"cle":"mcn","nom":"Musée des Civilisations noires","ll":[-17.4350732,14.6774498],"h":20.9,"r":82.8,"b":[-43,-59,48,43,21]},{"cle":"theatre","nom":"Grand Théâtre national","ll":[-17.43636,14.67939],"h":26.3,"r":160.3,"b":[-70,-134,98,63,26]},{"cle":"gmd","nom":"Grande Mosquée de Dakar","ll":[-17.44256,14.67813],"h":68,"r":118.4,"b":[-55,-99,63,65,30],"nll":[-17.4420446,14.6779238]},{"cle":"mas","nom":"Massalikoul Djinane","ll":[-17.44865,14.70107],"h":80.8,"r":111.2,"b":[-87,-90,74,88,30]},{"cle":"obel","nom":"Obélisque de l’Indépendance","ll":[-17.448544,14.694943],"h":41.5,"r":46.0,"b":[-15,-15,15,15,30]},{"cle":"cathedrale","nom":"Cathédrale du Souvenir africain","ll":[-17.43763,14.66539],"h":40.2,"r":40.9,"b":[-21,-28,25,30,30]},{"cle":"arene","nom":"Arène nationale","ll":[-17.39892,14.76143],"h":40.0,"r":99.5,"b":[-72,-81,81,83,30]},{"cle":"stade","nom":"Stade Abdoulaye-Wade","ll":[-17.2010554,14.7323463],"h":40.5,"r":145.9,"b":[-113,-124,113,124,30]},{"cle":"arena","nom":"Dakar Arena","ll":[-17.2125439,14.7338019],"h":34.3,"r":118.5,"b":[-71,-69,71,67,30]},{"cle":"palais","nom":"Palais de la République","ll":[-17.4326956,14.6642601],"h":27.0,"r":72.1,"b":[-22,-32,22,32,27]},{"cle":"cci","nom":"Chambre de commerce","ll":[-17.43274,14.67043],"h":16.6,"r":29.5,"b":[-20,-24,14,15,17]},{"cle":"hdv","nom":"Hôtel de ville","ll":[-17.43182,14.67226],"h":17.8,"r":34.2,"b":[-19,-20,22,21,18]},{"cle":"indep","nom":"Place de l’Indépendance","ll":[-17.43204,14.66953],"h":6.5,"r":104.5,"b":[-10,-81,7,81,7]},{"cle":"kermel","nom":"Marché Kermel","ll":[-17.4289456,14.6705195],"h":21.7,"r":31.6,"b":[-27,-28,29,28,22]},{"cle":"ifan","nom":"Musée Théodore-Monod","ll":[-17.438115,14.663644],"h":19.0,"r":46.5,"b":[-25,-33,14,9,19]},{"cle":"divinite","nom":"Mosquée de la Divinité","ll":[-17.49043,14.71577],"h":50.6,"r":32.6,"b":[-19,-14,14,10,30]},{"cle":"phare","nom":"Phare des Mamelles","ll":[-17.50185,14.72378],"h":81.8,"r":239.1,"b":[-122,-88,183,207,30],"feu":[0,0,77.1]},{"cle":"renaissance","nom":"Monument de la Renaissance africaine","ll":[-17.49497,14.72214],"h":52.0,"r":161.4,"b":[-120,-104,110,130,30]}];
+const ombres = () => { const on = !disp.eco && !night(); for (const id of ['trains', 'quais']) if (map.getLayer(id)) map.setPaintProperty(id, 'model-cast-shadows', on); };
 function applyAmbiance() {
   const p = ambMode === 'auto' ? preset(dakarHour()) : ambMode, dark = p === 'night' || p === 'dusk';
   ambNow = p; VILLE.ambiance(p, dakarHour());
   map.setConfigProperty('basemap', 'lightPreset', p);
-  for (const id of ['trains-n', 'lm-n', 'quais-n', 'ter-glow', 'brt-stations-n', 'monuments-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', dark && !(id.startsWith('trains') && disp.trains === false) ? 'visible' : 'none');
+  for (const id of ['trains-n', 'quais-n', 'ter-glow', 'brt-stations-n']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', dark && !(id.startsWith('trains') && disp.trains === false) ? 'visible' : 'none');
   // De nuit : vus de haut, les véhicules gardent un peu de clarté (sinon ce sont des blocs noirs), et les noms passent en
   // clair sur fond sombre.
   if (map.getLayer('trains-haut')) map.setPaintProperty('trains-haut', 'model-emissive-strength', dark ? 0.42 : 0);
@@ -1311,6 +1955,7 @@ function onMessage(m) {
     if (m.brt) {
       LN.BRT = measure(m.brt.shape); LN.BRT.gap = 1.8;
       // Voies réelles de chaque sens, avec pour chaque station : km de la ligne → km sur la voie.
+      const quais = m.brt.lanes && m.brt.platforms ? m.brt.platforms.map((g) => rectQuai(g, ['out', 'back'].flatMap((d) => m.brt.lanes[d].shape.map(([la, lo]) => [lo, la])))) : []; QUAIS = quais; VILLE.vitres(quais);
       for (const d of ['out', 'back']) {
         const ln = m.brt.lanes?.[d]; if (!ln) continue;
         const Lo = measure(ln.shape); Lo.gap = 0;
@@ -1319,11 +1964,12 @@ function onMessage(m) {
         const PC = [0]; for (let i = 1; i < ln.shape.length; i++) { const [a1, b1] = ln.shape[i - 1], [a2, b2] = ln.shape[i]; PC.push(PC[i - 1] + Math.hypot((b2 - b1) * 111.32 * Math.cos((a1 * Math.PI) / 180), (a2 - a1) * 110.574)); }
         const toPage = (k) => { let i = 1; while (i < PC.length - 1 && PC[i] < k) i++; const t = PC[i] > PC[i - 1] ? (k - PC[i - 1]) / (PC[i] - PC[i - 1]) : 0; return Lo.C[i - 1] + Math.max(0, Math.min(1, t)) * (Lo.C[i] - Lo.C[i - 1]); };
         Lo.anchors = m.brt.stations.map((st, i) => [st.km, toPage(ln.stations[i].km)]);
-        LN['BRT_' + d] = Lo;
+        LN['BRT_' + d] = accoste(Lo, Lo.anchors.map((a) => a[1]), quais);
       }
-      map.getSource('brt').setData({ type: 'Feature', properties: {}, geometry: m.brt.lanes ? { type: 'MultiLineString', coordinates: ['out', 'back'].map((d) => m.brt.lanes[d].shape.map(([la, lo]) => [lo, la])) } : { type: 'LineString', coordinates: LN.BRT.P } });
+      map.getSource('brt').setData({ type: 'Feature', properties: {}, geometry: m.brt.lanes ? { type: 'MultiLineString', coordinates: ['out', 'back'].map((d) => LN['BRT_' + d].P) } : { type: 'LineString', coordinates: LN.BRT.P } });
       map.getSource('arrets').setData({ type: 'FeatureCollection', features: m.brt.stations.map((s) => ({ type: 'Feature', properties: { name: s.name }, geometry: { type: 'Point', coordinates: [s.lng, s.lat] } })) });
     }
+    GARE_KM.TER = new Map(m.stations.map((s) => [s.km, s.name])); if (m.brt) GARE_KM.BRT = new Map(m.brt.stations.map((s) => [s.km, s.name])); poseQuais(m);
     VILLE.couloirs(['TER_out', 'TER_back', 'BRT_out', 'BRT_back'].filter((k) => LN[k]).map((k) => ({ P: LN[k].P, brt: k[0] === 'B' })));
     // Gares : chaque quai est posé contre la vraie voie de son sens (les voies sont à 3 m l'une de l'autre à PNR, à 22 m à
     // Diamniadio), et la passerelle s'étire pour aller d'un quai à l'autre. Terminus : grand hall centré sur la rame garée.
@@ -1361,6 +2007,9 @@ function onMessage(m) {
       else trains.set(v.key, { key: v.key, lid: v.line || 'TER', dir: v.dir, plan: v, km: k ?? 0, corr: 0, hidden: k == null, next: v.next || '' });
     }
     for (const [k, t] of [...trains]) if (!seen.has(k) && !k.startsWith('garee-') && (t.plan || m.replaceAll)) trains.delete(k);
+  } else if (m.type === 'passages') {
+    // prochains trains aux gares vues de près : les voyageurs les attendent sur le quai
+    const now = Date.now(); for (const p of m.list) GENS.passage(p.line + '|' + p.gare + '|' + p.dir, p, now);
   } else if (m.type === 'parked') {
     for (const k of [...trains.keys()]) if (k.startsWith('garee-')) trains.delete(k);
     for (const v of m.list) trains.set(v.key, { key: v.key, dir: v.dir, km: v.km, target: v.km, v: 0, recv: performance.now() });
@@ -1445,12 +2094,11 @@ map.on('style.load', () => { if (assetsIn) setup(); else onAssets = setup; });
 // Mise en place de la carte (une fois le style chargé et, dans l'appli, les modèles 3D reçus).
 function setup() {
   map.addModel('ter-tail', ASSETS['ter-tail.glb'] || modelUrl('ter-head.glb') + '?queue'); map.addModel('ter-tail-n', modelUrl('ter-tail-n.glb')); map.addModel('ter-tail-h', ASSETS['ter-tail-h.glb'] || modelUrl('ter-head-h.glb') + '?queue');
-  for (const id of ['bus-avant', 'bus-arriere', 'bus-avant-n', 'bus-arriere-n', 'bus-avant-h', 'bus-arriere-h', 'ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'ter-head-h', 'ter-mid-h', 'lm-gare-dakar', 'lm-gare-dakar-n', 'ter-st-end', 'ter-st-halt-g', 'ter-st-halt-d', 'ter-st-pole-g', 'ter-st-pole-d', 'ter-st-pole-m', 'ter-st-end-n', 'ter-st-halt-g-n', 'ter-st-halt-d-n', 'ter-st-pole-g-n', 'ter-st-pole-d-n', 'ter-st-pole-m-n']) map.addModel(id, modelUrl(id + '.glb'));
+  for (const id of ['bus-avant', 'bus-arriere', 'bus-avant-n', 'bus-arriere-n', 'bus-avant-h', 'bus-arriere-h', 'ter-head', 'ter-mid', 'ter-head-n', 'ter-mid-n', 'ter-head-h', 'ter-mid-h', 'ter-st-end', 'ter-st-halt-g', 'ter-st-halt-d', 'ter-st-pole-g', 'ter-st-pole-d', 'ter-st-pole-m', 'ter-st-end-n', 'ter-st-halt-g-n', 'ter-st-halt-d-n', 'ter-st-pole-g-n', 'ter-st-pole-d-n', 'ter-st-pole-m-n']) map.addModel(id, modelUrl(id + '.glb'));
   // Monuments faits main, posés à leur place exacte (cap en degrés) ; le bâtiment Mapbox en dessous est découpé.
   // Rues et noms de rues de Mapbox (données lues telles quelles).
   map.addSource('st8', { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' });
   applyReal();
-  const LM = [{ model: 'lm-gare-dakar', ll: [-17.433305, 14.6754935], hdg: 62.4, clip: 70 }];
   const empty = { type: 'FeatureCollection', features: [] };
   map.addSource('ter', { type: 'geojson', data: empty });
   map.addSource('gares', { type: 'geojson', data: empty });
@@ -1461,15 +2109,13 @@ function setup() {
   map.addSource('me', { type: 'geojson', data: empty });
   map.addSource('route', { type: 'geojson', data: empty });
   map.addSource('quais', { type: 'geojson', data: empty });
-  map.addSource('lm', { type: 'geojson', data: { type: 'FeatureCollection', features: LM.map((m) => ({ type: 'Feature', properties: { model: m.model, rot: m.hdg + ROT_OFF }, geometry: { type: 'Point', coordinates: m.ll } })) } });
-  map.addSource('lm-clip', { type: 'geojson', data: { type: 'FeatureCollection', features: LM.map((m) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * 2 * Math.PI; return [m.ll[0] + (m.clip * Math.cos(a)) / (111320 * Math.cos(m.ll[1] * Math.PI / 180)), m.ll[1] + (m.clip * Math.sin(a)) / 110574]; })] } })) } });
+  // Dans l'emprise d'un monument, les repères et les noms de lieux du fond de carte s'effacent : le nôtre suffit.
+  map.addSource('lm-clip', { type: 'geojson', data: { type: 'FeatureCollection', features: MONUMENTS.map((m) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 25 }, (_, i) => { const a = (i / 24) * 2 * Math.PI, r = Math.min(70, m.r * 0.6); return [m.ll[0] + (r * Math.cos(a)) / (111320 * Math.cos(m.ll[1] * Math.PI / 180)), m.ll[1] + (r * Math.sin(a)) / 110574]; })] } })) } });
   map.addSource('clip-ter', { type: 'geojson', data: empty });
   map.addLayer({ id: 'clip-ter', type: 'clip', source: 'clip-ter', slot: 'middle', layout: { 'clip-layer-types': ['symbol'], 'clip-layer-scope': ['basemap'] } });
   map.addLayer({ id: 'lm-clip', type: 'clip', source: 'lm-clip', slot: 'middle', layout: { 'clip-layer-types': ['model', 'symbol'], 'clip-layer-scope': ['basemap'] } });
   map.addLayer({ id: 'quais', type: 'model', source: 'quais', slot: 'middle', minzoom: 16.3, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 16.3, 0, 16.8, 1], 'model-rotation': [0, 0, ['get', 'rot']], 'model-scale': ['interpolate', ['linear'], ['get', 'k'], 0.5, ['literal', [1, 0.5, 1]], 8, ['literal', [1, 8, 1]]], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
   map.addLayer({ id: 'quais-n', type: 'model', source: 'quais', slot: 'middle', minzoom: 16.3, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 16.3, 0, 16.8, 1], 'model-rotation': [0, 0, ['get', 'rot']], 'model-scale': ['interpolate', ['linear'], ['get', 'k'], 0.5, ['literal', [1, 0.5, 1]], 8, ['literal', [1, 8, 1]]], 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false, 'model-receive-shadows': false } });
-  map.addLayer({ id: 'lm', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['get', 'model'] }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-cast-shadows': true, 'model-receive-shadows': true } });
-  map.addLayer({ id: 'lm-n', type: 'model', source: 'lm', slot: 'middle', layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: ['night', 'dusk'].includes(preset(dakarHour())) ? 'visible' : 'none' }, paint: { 'model-rotation': [0, 0, ['get', 'rot']], 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false, 'model-receive-shadows': false } });
   // Tout ce qui est peint au sol passe sous les gares et les monuments (sinon les voies se voyaient à travers les toits).
   const sol = (couche) => map.addLayer(couche, 'quais');
   // De nuit, la ligne garde une lueur (comme chez Tracé) au lieu de disparaître dans le noir.
@@ -1502,19 +2148,15 @@ function setup() {
   // Stations du BRT en 3D (scripts/brt/stations.py, d'après les quais d'OpenStreetMap) : quai, piliers, auvent solaire,
   // parois vitrées, bancs ; éclairées la nuit.
   const STATIONS_BRT = [{"model": "brt-st-0", "ll": [-17.398573, 14.7742149]}, {"model": "brt-st-1", "ll": [-17.4230489, 14.7619709]}, {"model": "brt-st-2", "ll": [-17.4501308, 14.7407457]}, {"model": "brt-st-3", "ll": [-17.4606663, 14.7125456]}, {"model": "brt-st-4", "ll": [-17.4495626, 14.692785]}, {"model": "brt-st-5", "ll": [-17.4413085, 14.6758695]}];
-  for (const st of STATIONS_BRT) for (const k of ['', '-n']) addModelCached(st.model + k, ASSETS[st.model + k + '.glb'] || modelUrl(st.model + k + '.glb') + '?v=3');
+  for (const st of STATIONS_BRT) for (const k of ['', '-n']) addModelCached(st.model + k, ASSETS[st.model + k + '.glb'] || modelUrl(st.model + k + '.glb') + '?v=4');
   map.addSource('stations-brt', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: STATIONS_BRT.map((st) => ({ type: 'Feature', properties: { model: st.model }, geometry: { type: 'Point', coordinates: st.ll } })) } });
   map.addLayer({ id: 'brt-stations', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 16.3, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 16.3, 0, 16.8, 1], 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
   map.addLayer({ id: 'brt-stations-n', type: 'model', source: 'stations-brt', slot: 'middle', minzoom: 16.3, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-opacity': ['interpolate', ['linear'], ['zoom'], 16.3, 0, 16.8, 1], 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false } });
-  // Monuments de Dakar (scripts/monuments/monuments.py) sur leurs vraies emprises : visibles de loin, comme des repères.
-  const MONUMENTS = [{"key": "mcn", "name": "Musée des Civilisations Noires", "model": "mon-mcn", "ll": [-17.4350724, 14.67745], "r": 48.6}, {"key": "gmd", "name": "Grande Mosquée de Dakar", "model": "mon-gmd", "ll": [-17.4425611, 14.678133], "r": 69.3}, {"key": "mas", "name": "Massalikoul Djinane", "model": "mon-mas", "ll": [-17.4486466, 14.7010755], "r": 79.1}, {"key": "arene", "name": "Arène nationale de lutte", "model": "mon-arene", "ll": [-17.3989189, 14.761428], "r": 71.0}, {"key": "stade", "name": "Stade Abdoulaye Wade", "model": "mon-stade", "ll": [-17.2010573, 14.7323464], "r": 131.2}, {"key": "cathedrale", "name": "Cathédrale du Souvenir africain", "model": "mon-cathedrale", "ll": [-17.4376239, 14.6653978], "r": 34.0}];
-  for (const mo of MONUMENTS) for (const k of ['', '-n']) addModelCached(mo.model + k, ASSETS[mo.model + k + '.glb'] || modelUrl(mo.model + k + '.glb') + '?v=2');
-  map.addSource('monuments', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: MONUMENTS.map((mo) => ({ type: 'Feature', properties: { model: mo.model, name: mo.name }, geometry: { type: 'Point', coordinates: mo.ll } })) } });
-  map.addLayer({ id: 'monuments', type: 'model', source: 'monuments', slot: 'middle', minzoom: 12, layout: { 'model-id': ['get', 'model'] }, paint: { 'model-type': 'common-3d', 'model-cast-shadows': false, 'model-receive-shadows': false } });
-  map.addLayer({ id: 'monuments-n', type: 'model', source: 'monuments', slot: 'middle', minzoom: 12, layout: { 'model-id': ['concat', ['get', 'model'], '-n'], visibility: night() ? 'visible' : 'none' }, paint: { 'model-type': 'common-3d', 'model-emissive-strength': 1, 'model-cast-shadows': false } });
-  map.addLayer({ id: 'monuments-nom', type: 'symbol', source: 'monuments', slot: 'top', minzoom: 13.5,
-    layout: { 'text-field': ['get', 'name'], 'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.5, 11, 17, 13.5], 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-max-width': 9 },
-    paint: { 'text-color': '#3A3F47', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.4, 'text-emissive-strength': 1 } });
+  // Monuments de Dakar (scripts/monuments/dakar.py) sur leurs vraies emprises : visibles de loin, comme des repères.
+  map.addSource('monuments', { type: 'geojson', maxzoom: 10, data: { type: 'FeatureCollection', features: MONUMENTS.filter((mo) => mo.cle !== 'gare').map((mo) => ({ type: 'Feature', properties: { name: mo.nom, h: mo.h, rang: -mo.h }, geometry: { type: 'Point', coordinates: mo.nll || mo.ll } })) } });
+  map.addLayer({ id: 'monuments-nom', type: 'symbol', source: 'monuments', slot: 'top', minzoom: 13.2,   // le nom flotte juste au-dessus du monument
+    layout: { 'text-field': ['get', 'name'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.2, 10.5, 17, 13.5], 'text-anchor': 'bottom', 'text-max-width': 9, 'text-line-height': 1.1, 'symbol-sort-key': ['get', 'rang'] },
+    paint: { 'text-color': '#3A3F47', 'text-halo-color': 'rgba(255,255,255,0.92)', 'text-halo-width': 1.5, 'text-emissive-strength': 1, 'symbol-z-offset': ['interpolate', ['linear'], ['zoom'], 13.2, 0, 15, ['+', ['get', 'h'], 5]], 'text-occlusion-opacity': 0.25 } });
   // Noms des rues redessinés par nous, posés au sol sous les véhicules : un bus ou un train qui passe dessus les cache
   // (ceux du fond de carte Mapbox s'affichent par-dessus tout). Même données (Mapbox Streets).
   try { map.setConfigProperty('basemap', 'showRoadLabels', false); } catch (_) {}
@@ -1601,7 +2243,10 @@ function setup() {
     if (k) { send({ type: 'train', key: k }); return; }
     if (follow) { follow = null; map.dragPan.enable(); send({ type: 'unfollow' }); return; }
     const g = map.queryRenderedFeatures([[e.point.x - 16, e.point.y - 16], [e.point.x + 16, e.point.y + 16]], { layers: ['gares', 'arrets'] });
-    if (g.length) send({ type: 'station', name: g[0].properties.name });
+    if (g.length) { send({ type: 'station', name: g[0].properties.name }); return; }
+    if (choix || gui) return;   // un monument touché ouvre sa fiche, comme un lieu
+    const n = map.getZoom() > 13.2 && map.getLayer('monuments-nom') ? map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['monuments-nom'] })[0] : null, mo = n ? MONUMENTS.find((x) => x.nom === n.properties.name) : map.getZoom() > 14.5 ? VILLE.touche(e.point.x, e.point.y) : null;
+    if (mo) send({ type: 'monument', name: mo.nom, ll: mo.ll });
   });
   for (const ev of ['dragstart', 'rotatestart', 'pitchstart', 'zoomstart']) map.on(ev, (e) => { if (e.originalEvent && gui && gui.suivre) { gui.suivre = false; send({ type: 'libre' }); } });
   map.on('dragstart', () => { gareVue = null; });
@@ -1615,7 +2260,8 @@ function setup() {
   cv.addEventListener('contextmenu', (e) => { const r = cv.getBoundingClientRect(), p = map.unproject([e.clientX - r.left, e.clientY - r.top]); if (!choix && !gui) send({ type: 'point', ll: [p.lng, p.lat] }); });
   window.__pick = pickTrain;
   // La ville : au-dessus de tout ce qui est peint au sol, sous les noms. Si le téléphone ne sait pas la dessiner, la carte reste comme avant.
-  try { map.addLayer(VILLE.couche); VILLE.demarre(document.getElementById('gen-src').textContent, modelUrl).catch((e) => console.log('[ville]', e)); } catch (e) { console.log('[ville]', e); }
+  VILLE.monuments(MONUMENTS);
+  try { map.addLayer(VILLE.coucheSol, map.getLayer('ter-ballast') ? 'ter-ballast' : undefined); map.addLayer(VILLE.couche); VILLE.demarre(document.getElementById('gen-src').textContent, modelUrl).catch((e) => console.log('[ville]', e)); } catch (e) { console.log('[ville]', e); }
   ready = true; pending.splice(0).forEach(onMessage);
   requestAnimationFrame(tick);
   send({ type: 'ready' });
