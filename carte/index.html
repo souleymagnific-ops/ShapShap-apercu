@@ -693,21 +693,36 @@ const RESEAU = (() => {
   const decode = (s, n) => { const o = new Int32Array(n); for (let i = 0, k = 0; k < n; k++) { let c = s.charCodeAt(i++); if (c === 33) { let a = s.charCodeAt(i++), b = s.charCodeAt(i++); o[k] = (a - 35 - (a > 92 ? 1 : 0)) * 90 + b - 35 - (b > 92 ? 1 : 0); } else o[k] = c - 35 - (c > 92 ? 1 : 0); } return o; };
   // ---------- paquets ----------
   function range(j, nom) {
-    const nq = j.quais.length, q = { nom, u: j.unite / 10, lignes: j.lignes.map(([id, mode, court, long, coul, texte, reseau]) => ({ id, mode, court, long, coul: '#' + coul, texte: '#' + texte, reseau, bus: nom === 'bus' })), gares: j.gares, tetes: j.tetes, quais: j.quais, qx: new Float64Array(nq), qy: new Float64Array(nq), qg: new Int32Array(nq), suites: j.suites, motifs: j.motifs, par: Array.from({ length: nq }, () => []), ms: j.suites.map(() => []), prof: new Map(), du: j.du, au: j.au };
+    const nq = j.quais.length, q = { nom, u: j.unite / 10, lignes: j.lignes.map(([id, mode, court, long, coul, texte, reseau]) => ({ id, mode, court, long, coul: '#' + coul, texte: '#' + texte, reseau, bus: nom === 'bus', ...(nom === 'nat' ? { mode: 'gl', genre: mode } : {}) })), gares: j.gares, tetes: j.tetes, quais: j.quais, qx: new Float64Array(nq), qy: new Float64Array(nq), qg: new Int32Array(nq), suites: j.suites, motifs: j.motifs, par: Array.from({ length: nq }, () => []), ms: j.suites.map(() => []), prof: new Map(), du: j.du, au: j.au };
     j.quais.forEach(([g, lo, la], i) => { q.qx[i] = X(lo); q.qy[i] = Y(la); q.qg[i] = g; }); j.suites.forEach(([, , st], s) => st.forEach((k, p) => q.par[k].push(s, p))); j.motifs.forEach(([s], m) => q.ms[s].push(m));
     q.gq = j.gares.map(() => []); for (let i = 0; i < nq; i++) q.gq[q.qg[i]].push(i); q.grille = new Map(); for (let i = 0; i < nq; i++) { const k = Math.floor(q.qx[i] / 400) + '_' + Math.floor(q.qy[i] / 400); (q.grille.get(k) || q.grille.set(k, []).get(k)).push(i); } return q;
   }
   // arrivées et départs d'un parcours, cumulés depuis son premier départ
   const profil = (q, m) => { let r = q.prof.get(m); if (r) return r; const [s, , a, d] = q.motifs[m], n = q.suites[s][2].length, da = decode(a, n), dd = d ? decode(d, n) : null, A = new Int32Array(n), D = new Int32Array(n); if (dd) for (let i = 0, t = 0; i < n; i++) { if (i) t += da[i]; A[i] = t; t += dd[i]; D[i] = i ? t : (t = 0); } else for (let i = 0, t = 0; i < n; i++) { t += da[i] * q.u; A[i] = D[i] = t; } r = { A, D }; q.prof.set(m, r); return r; };
-  async function paquet(nom) { return P[nom] || (P[nom] = (async () => { const j = await lire(nom === 'fer' ? 'reseau.json' : 'bus.json'), q = range(j, nom); if (nom === 'fer') { q.corr = new Map(); for (const [a, b, t] of await lire('corresp.json')) (q.corr.get(a) || q.corr.set(a, []).get(a)).push(b, t); } return (P[nom + '_'] = q); })()); }
+  async function paquet(nom) { return P[nom] || (P[nom] = (async () => { const j = await lire(nom === 'fer' ? 'reseau.json' : nom === 'nat' ? '../nat/nat.json' : 'bus.json'), q = range(j, nom); if (nom === 'nat') { q.parc = j.parc; q.sauts = j.sauts; } if (nom === 'fer') { q.corr = new Map(); for (const [a, b, t] of await lire('corresp.json')) (q.corr.get(a) || q.corr.set(a, []).get(a)).push(b, t); } return (P[nom + '_'] = q); })()); }
   // départs d'un jour : parcours → heures triées
-  function jour(nom, date) { const k = nom + date; if (!JOURS.has(k)) JOURS.set(k, (async () => { const q = await paquet(nom), M = new Map(); let j = []; try { j = await lire(`jours/${date}-${nom}.json`); } catch (_) {} for (const [m, d] of j) { const t = new Int32Array(d.length); for (let i = 0, s = 0; i < d.length; i++) t[i] = (s += d[i]) * q.u; M.set(m, t); } M.nb = j.reduce((s, x) => s + x[1].length, 0); M.act = new Map(); for (const m of M.keys()) { const s = q.motifs[m][0]; (M.act.get(s) || M.act.set(s, []).get(s)).push(m); } JOURS.get(k).pret = M; return M; })()); return JOURS.get(k); }
+  function jour(nom, date) { const k = nom + date; if (!JOURS.has(k)) JOURS.set(k, (async () => { const q = await paquet(nom), M = new Map(); let j = []; try { j = await lire(nom === 'nat' ? `../nat/jours/${date}.json` : `jours/${date}-${nom}.json`); } catch (_) {} if (nom === 'nat') M.num = new Map(j.map((x) => [x[0], x[2]])); for (const [m, d] of j) { const t = new Int32Array(d.length); for (let i = 0, s = 0; i < d.length; i++) t[i] = (s += d[i]) * q.u; M.set(m, t); } M.nb = j.reduce((s, x) => s + x[1].length, 0); M.act = new Map(); for (const m of M.keys()) { const s = q.motifs[m][0]; (M.act.get(s) || M.act.set(s, []).get(s)).push(m); } JOURS.get(k).pret = M; return M; })()); return JOURS.get(k); }
   const veille = (date) => new Date(Date.parse(date + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10), J24 = 8640;
   // direction affichée : le terminus ; sur les RER et les trains, l'horaire donne le nom de la mission (« ZUPE »), gardé à part
   const mission = (q, m) => { const [s, te] = q.motifs[m], L = q.lignes[q.suites[s][0]], t = q.tetes[te] || ''; return (L.mode === 'rer' || L.mode === 'train') && /^[A-Z]{3,5}\d*$/.test(t) ? t : ''; };
   const direction = (q, m) => { const [s, te] = q.motifs[m], st = q.suites[s][2], t = q.tetes[te]; return !t || mission(q, m) ? q.gares[q.qg[st[st.length - 1]]][0] : t; };
   // ---------- tracés ----------
-  function trace(q, l) { const id = q.lignes[l].id; if (!TR.has(id)) TR.set(id, lire(`traces/${id}.json`).then((j) => { const u = j.u || 1e5, t = j.t.map((d) => { const n = d.length / 2, x = new Float64Array(n), y = new Float64Array(n), c = new Float64Array(n); for (let i = 0, a = 0, b = 0; i < n; i++) { a += d[i * 2]; b += d[i * 2 + 1]; x[i] = X(a / u); y[i] = Y(b / u); if (i) c[i] = c[i - 1] + hyp(x[i] - x[i - 1], y[i] - y[i - 1]); } return { x, y, c, n }; }); const o = { t, m: j.m, s: j.s, a: j.a, arr: new Map() }; TR.get(id).pret = o; return o; }).catch(() => { const o = { t: [], m: {}, arr: new Map() }; TR.get(id).pret = o; return o; })); return TR.get(id); }
+  // Bus : un tracé par parcours (traces/). Métro, RER, trains et trams : le vrai chemin sur les rails, de quai en quai (chemins/, scripts/france/parcours.py),
+  // fait de morceaux que les parcours partagent ; celui d'un parcours est assemblé quand on en a besoin.
+  function lisTrace(d, u) { const n = d.length / 2, x = new Float64Array(n), y = new Float64Array(n), c = new Float64Array(n); for (let i = 0, a = 0, b = 0; i < n; i++) { a += d[i * 2]; b += d[i * 2 + 1]; x[i] = X(a / u); y[i] = Y(b / u); if (i) c[i] = c[i - 1] + hyp(x[i] - x[i - 1], y[i] - y[i - 1]); } return { x, y, c, n }; }
+  function trace(q, l) {
+    const id = q.lignes[l].id; if (!TR.has(id)) TR.set(id, lire(`${q.nom === 'fer' ? 'chemins' : 'traces'}/${id}.json`).then((j) => {
+      const u = j.u || 1e5; if (!j.h) { const o = { t: j.t.map((d) => lisTrace(d, u)), m: j.m, s: j.s, a: j.a, arr: new Map() }; TR.get(id).pret = o; return o; }
+      const H = j.h.map((d) => lisTrace(d, u)), o = { h: H, b: j.b || {}, k: j.s, t: [], m: {}, s: {}, arr: new Map(), exact: 1 }; let k = 0;
+      for (const s of Object.keys(j.s)) { const i = k++; o.s[s] = i; for (const m of q.ms[s]) o.m[m] = i; Object.defineProperty(o.t, i, { configurable: true, enumerable: true, get() { const t = assemble(H, j.s[s], (r) => o.arr.set(s + '|' + i, r)); Object.defineProperty(o.t, i, { value: t, configurable: true, enumerable: true }); return t; } }); }
+      TR.get(id).pret = o; return o;
+    }).catch(() => { const o = { t: [], m: {}, arr: new Map() }; TR.get(id).pret = o; return o; })); return TR.get(id);
+  }
+  function assemble(H, L, places) {
+    let n = 0; for (const h of L) n += H[h].n; const x = new Float64Array(n), y = new Float64Array(n), c = new Float64Array(n), r = new Float64Array(L.length - 1); let k = 0, z = 0;
+    L.forEach((h, i) => { const p = H[h]; for (let a = 0; a < p.n; a++) { if (k && !a && hyp(p.x[0] - x[k - 1], p.y[0] - y[k - 1]) < 0.05) continue; x[k] = p.x[a]; y[k] = p.y[a]; c[k] = z + p.c[a]; k++; } z += p.n ? p.c[p.n - 1] : 0; if (i < r.length) r[i] = z; });
+    places(r); return { x: x.subarray(0, k), y: y.subarray(0, k), c: c.subarray(0, k), n: k };
+  }
   // place de chaque arrêt le long du tracé (mètres), dans l'ordre
   function places(q, T, m) {
     const s = q.motifs[m][0], ti = T.s ? T.s[s] : T.m[m], t = T.t[ti]; if (!t) return null; const k = s + '|' + ti; let r = T.arr.get(k); if (r) return r; const st = q.suites[s][2]; r = new Float64Array(st.length); if (T.a) { T.a[s].forEach((d, i) => (r[i] = d / 10 + (i ? r[i - 1] : 0))); T.arr.set(k, r); return r; } let i0 = 0, c0 = 0;
@@ -760,18 +775,104 @@ const RESEAU = (() => {
     for (const [d, dt] of [[date, 0], [veille(date), J24]]) {
       if (dt && t > 5 * 360) continue; const M = await jour('fer', d), h = t + dt;
       for (const [m, S] of M) {
-        const [s] = q.motifs[m], [l, sens, st] = q.suites[s], L = q.lignes[l]; if (modes && !modes.includes(L.mode)) continue; const { A, D } = profil(q, m), n = st.length, fin = A[n - 1] + 2; if (S[0] - 3 - MARGE > h || S[S.length - 1] + fin + MARGE * 8 < h) continue; let T = TR.get(L.id); if (!T) { trace(q, l); continue; } T = T.pret; if (!T) continue;
+        const [s] = q.motifs[m], [l, sens, st] = q.suites[s], L = q.lignes[l]; if ((modes && !modes.includes(L.mode)) || (P.nat_ && L.court === 'TER')) continue; const { A, D } = profil(q, m), n = st.length, fin = A[n - 1] + 2; if (S[0] - 3 - MARGE > h || S[S.length - 1] + fin + MARGE * 8 < h) continue; let T = TR.get(L.id); if (!T) { trace(q, l); continue; } T = T.pret; if (!T) continue;
         for (let k = 0; k < S.length; k++) {
           let v = h - S[k]; if (v < -3 - MARGE) break; const key = `${L.id}|${m}|${S[k]}|${d}`, e = ecart(key); v -= e; if (v < -3 || v > fin) continue; let i = 0; while (i < n - 1 && D[i] <= v) i++; const pl = places(q, T, m); if (!pl) break; const tr = T.t[T.m[m]], lg = long(L), quai = i === 0 || v >= A[i];
           // à quai : la rame est centrée sur l'arrêt ; en route : d'un arrêt au suivant
           const a = quai ? pl[i] : pl[i - 1], b = pl[i], p = ici(tr, a), p2 = ici(tr, b); if (key !== cle && (Math.max(p[0], p2[0]) < x0 || Math.min(p[0], p2[0]) > x1 || Math.max(p[1], p2[1]) < y0 || Math.min(p[1], p2[1]) > y1)) continue;
           const c0 = Math.max(0, a - lg / 2 - 70), c1 = Math.min(tr.c[tr.n - 1], b + lg / 2 + 70);
-          o.push({ k: key, l, sens, c: bout(tr, c0, c1), s0: a - c0, s1: b - c0, L: c1 - c0, lg, a: quai, ga: q.qg[st[quai ? i : i - 1]], gb: q.qg[st[i]], t0: (quai ? S[k] + (i ? A[i] : -3) : S[k] + D[i - 1]) - dt + e, t1: (quai ? S[k] + (i === n - 1 ? fin : D[i]) : S[k] + A[i]) - dt + e, g: q.gares[q.qg[st[i]]][0], h: S[k] - dt + (quai ? D[i] : A[i]) + e, t: direction(q, m), ...(DEC.has(key) ? { e } : {}) }); if (o.length >= max) return { L: o, trop: true };
+          o.push({ k: key, l, sens, ...(T.exact ? { x: 1 } : {}), c: bout(tr, c0, c1), s0: a - c0, s1: b - c0, L: c1 - c0, lg, a: quai, ga: q.qg[st[quai ? i : i - 1]], gb: q.qg[st[i]], t0: (quai ? S[k] + (i ? A[i] : -3) : S[k] + D[i - 1]) - dt + e, t1: (quai ? S[k] + (i === n - 1 ? fin : D[i]) : S[k] + A[i]) - dt + e, g: q.gares[q.qg[st[i]]][0], h: S[k] - dt + (quai ? D[i] : A[i]) + e, t: direction(q, m), ...(DEC.has(key) ? { e } : {}) }); if (o.length >= max) return { L: o, trop: true };
         }
       }
     }
     return { L: o };
   }
+  // ---------- les trains de toute la France (scripts/france/nat-trains.py) ----------
+  // Leur chemin est fait de morceaux de voies que tous partagent (voies.bin.gz, au mètre près). D'une gare à l'autre, une allure : la vitesse
+  // selon le temps, d'après les limites de chaque ligne. Les gares nationales ont un numéro au-delà de 200 000.
+  const NAT = 2e5, KM = 111320; let VO = null; const CHEM = new Map(), RET = new Map(), VOIES = new Map();   // RET : retards annoncés ; VOIES : numéro de voie, quand le transporteur le donne
+  async function voies() {
+    return VO || (VO = (async () => { const b = await binaire('../nat/voies.bin.gz'), v = new DataView(b), n = v.getUint32(4, true), O = []; let o = 8; for (let i = 0; i < n; i++) { const k = v.getUint16(o, true), lgv = v.getUint8(o + 2), x = new Float64Array(k), y = new Float64Array(k); let a = v.getInt32(o + 4, true), c = v.getInt32(o + 8, true); o += 12; x[0] = a / 1e6; y[0] = c / 1e6; for (let j = 1; j < k; j++, o += 4) { a += v.getInt16(o, true); c += v.getInt16(o + 2, true); x[j] = a / 1e6; y[j] = c / 1e6; } O.push({ x, y, n: k, lgv }); } return (VO.pret = O); })().catch((e) => { VO = null; throw e; }));
+  }
+  const ecartM = (x0, y0, x1, y1) => hyp((x1 - x0) * KM * Math.cos(((y0 + y1) / 2) * RAD), (y1 - y0) * KM);
+  // le morceau d'une voie, du rang a au rang b (rangs × 1000, dans le sens de la marche)
+  function morceau(V, a, b) {
+    const X_ = [], Y_ = [], au = (u) => { const i = Math.max(0, Math.min(V.n - 2, Math.floor(u))), f = u - i; return [V.x[i] + (V.x[i + 1] - V.x[i]) * f, V.y[i] + (V.y[i + 1] - V.y[i]) * f]; }; a /= 1000; b /= 1000; let p = au(a); X_.push(p[0]); Y_.push(p[1]);
+    if (b > a) for (let i = Math.floor(a) + 1; i < b; i++) { X_.push(V.x[i]); Y_.push(V.y[i]); } else for (let i = Math.ceil(a) - 1; i > b; i--) { X_.push(V.x[i]); Y_.push(V.y[i]); } p = au(b); X_.push(p[0]); Y_.push(p[1]); return [X_, Y_];
+  }
+  // la voie au-delà du rang u, sur d mètres (pour y loger la moitié du train arrêté) : rend le rang atteint et la distance trouvée
+  function audela(V, u, sens, d) { let i = u / 1000, s = 0; while (s < d) { const j = sens > 0 ? Math.min(V.n - 1, Math.floor(i) + 1) : Math.max(0, Math.ceil(i) - 1); if (j === i) break; const k = Math.max(0, Math.min(V.n - 2, Math.floor(Math.min(i, j)))), l = ecartM(V.x[k], V.y[k], V.x[k + 1], V.y[k + 1]) * Math.abs(j - i); if (s + l >= d) { i += ((j - i) * (d - s)) / l; s = d; break; } s += l; i = j; } return [i * 1000, s]; }
+  // Le chemin d'une gare à la suivante : points, distances, et la place des deux arrêts dessus.
+  function chemin(q, h, g0, g1) {
+    let r = CHEM.get(h); if (r) return r; const [P_, , al] = q.sauts[h], M_ = []; let e0 = 0, e1 = 0;
+    if (P_.length && VO.pret) for (let i = 0; i < P_.length; i += 3) { const V = VO.pret[P_[i]]; let a = P_[i + 1], b = P_[i + 2]; const s = b > a ? 1 : -1; if (!i) { const z = audela(V, a, -s, 270); a = z[0]; e0 = z[1]; } if (i === P_.length - 3) { const z = audela(V, b, s, 270); b = z[0]; e1 = z[1]; } M_.push(morceau(V, a, b)); }
+    else { const a = q.gares[g0], b = q.gares[g1]; M_.push([[a[1], b[1]], [a[2], b[2]]]); }
+    // raccord doux d'une voie à l'autre : une courbe qui part et arrive dans l'axe des voies
+    const L_ = M_.map(([x, y]) => { let s = 0; for (let i = 1; i < x.length; i++) s += ecartM(x[i - 1], y[i - 1], x[i], y[i]); return s; }), coupe = ([x, y], d, fin) => { const n = x.length; let i = fin ? n - 1 : 0; const s = fin ? -1 : 1; while (i + s > 0 && i + s < n - 1) { const l = ecartM(x[i], y[i], x[i + s], y[i + s]); if (l > d) break; d -= l; i += s; } const l = ecartM(x[i], y[i], x[i + s], y[i + s]) || 1, f = Math.min(1, d / l), p = [x[i] + (x[i + s] - x[i]) * f, y[i] + (y[i + s] - y[i]) * f]; const c = Math.cos(p[1] * RAD), t = [((x[i + s] - x[i]) * c * KM) / l, ((y[i + s] - y[i]) * KM) / l]; return fin ? [x.slice(0, i), y.slice(0, i), p, [-t[0], -t[1]]] : [x.slice(i + 1), y.slice(i + 1), p, t]; };
+    let [X_, Y_] = M_[0]; for (let m = 1; m < M_.length; m++) {
+      const B = M_[m], n = X_.length - 1, d = ecartM(X_[n], Y_[n], B[0][0], B[1][0]); if (d < 0.6) { X_ = X_.concat(B[0].slice(1)); Y_ = Y_.concat(B[1].slice(1)); continue; }
+      const w = Math.min(Math.max(28, Math.min(320, d * 16)), L_[m - 1] / 2.3, L_[m] / 2.3), a = coupe([X_, Y_], w, true), b = coupe(B, w, false), c = Math.cos(a[2][1] * RAD), k = ecartM(a[2][0], a[2][1], b[2][0], b[2][1]); X_ = a[0]; Y_ = a[1];
+      for (let i = 0; i <= 9; i++) { const t = i / 9, t2 = t * t, t3 = t2 * t, h0 = 2 * t3 - 3 * t2 + 1, h1 = t3 - 2 * t2 + t, h2 = -2 * t3 + 3 * t2, h3 = t3 - t2; X_.push(h0 * a[2][0] + h2 * b[2][0] + ((h1 * a[3][0] + h3 * b[3][0]) * k) / (KM * c)); Y_.push(h0 * a[2][1] + h2 * b[2][1] + ((h1 * a[3][1] + h3 * b[3][1]) * k) / KM); } X_ = X_.concat(b[0]); Y_ = Y_.concat(b[1]);
+    }
+    const n = X_.length, C = new Float64Array(n); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i < n; i++) { if (i) C[i] = C[i - 1] + ecartM(X_[i - 1], Y_[i - 1], X_[i], Y_[i]); x0 = Math.min(x0, X_[i]); x1 = Math.max(x1, X_[i]); y0 = Math.min(y0, Y_[i]); y1 = Math.max(y1, Y_[i]); }
+    // l'allure : aires cumulées sous la courbe des vitesses
+    const T = [], V = [], D = [0]; for (let i = 0; i < al.length; i += 2) { T.push(al[i] / 1000); V.push(al[i + 1] / 100); } for (let i = 1; i < T.length; i++) D.push(D[i - 1] + ((V[i] + V[i - 1]) / 2) * (T[i] - T[i - 1]));
+    r = { x: X_, y: Y_, c: C, n, e0, e1, b: [x0, y0, x1, y1], T, V, D }; if (VO.pret || !P_.length) { if (CHEM.size > 2600) CHEM.clear(); CHEM.set(h, r); } return r;
+  }
+  // part du chemin faite à la part u du temps, et vitesse relative
+  function part({ T, V, D }, u) { if (u <= 0) return [0, 0]; if (u >= 1) return [1, 0]; let i = 1; while (i < T.length - 1 && T[i] < u) i++; const d = T[i] - T[i - 1] || 1e-9, t = u - T[i - 1], v = V[i - 1] + ((V[i] - V[i - 1]) * t) / d, F = D[D.length - 1]; return [(D[i - 1] + ((V[i - 1] + v) / 2) * t) / F, v / F]; }
+  const surC = (r, s) => { let a = 0, b = r.n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (r.c[m] <= s) a = m; else b = m; } const u = Math.max(0, Math.min(1, (s - r.c[a]) / (r.c[b] - r.c[a] || 1))); return [r.x[a] + (r.x[b] - r.x[a]) * u, r.y[a] + (r.y[b] - r.y[a]) * u, a]; };
+  const LGN = { tgv: 200, ouigo: 200, lyria: 200, ice: 200, eurostar: 390, frecciarossa: 202, ave: 200, ic: 210, nuit: 260, ter: 81, tramtrain: 42 }, lgN = (q, l) => LGN[q.lignes[l].genre] || 100;
+  // le milieu du train arrêté : au point de la gare, ou plus tôt si la voie finit là (gare en cul-de-sac)
+  const arretN = (r, lg) => { const L = r.c[r.n - 1], h = Math.min(lg / 2 + 4, L / 2 - 1); return [Math.max(r.e0, h), Math.min(L - r.e1, L - h)]; };
+  // Les heures d'une course : celles de l'horaire, avec le retard annoncé à chaque arrêt.
+  function heuresN(q, m, k) { const p = profil(q, m), R = RET.get(k); return R ? { A: p.A.map((a, i) => a + R.a[i]), D: p.D.map((d, i) => d + R.d[i]), R } : p; }
+  // Toutes les courses du jour, par heure de départ : [parcours, départ, durée, numéro, date]
+  const PLATS = new Map();
+  async function plats(date) { if (PLATS.has(date)) return PLATS.get(date); const q = await paquet('nat'), M = await jour('nat', date), O = []; for (const [m, S] of M) { const { A } = profil(q, m), f = A[A.length - 1], N = M.num.get(m) || []; for (let i = 0; i < S.length; i++) O.push([m, S[i], f, N[i] || '', `${q.lignes[q.suites[q.motifs[m][0]][0]].id}|${m}|${S[i]}|${date}|n`]); } O.sort((a, b) => a[1] - b[1]); if (PLATS.size > 6) PLATS.clear(); PLATS.set(date, O); return O; }
+  const RMAX = 1800;   // un train peut avoir cinq heures de retard
+  async function enRoute(date, t) {
+    const q = await paquet('nat'), O = []; for (const [d, dt] of [[date, 0], [veille(date), J24]]) { if (dt && t > 15 * 360) continue; const h = t + dt; for (const x of await plats(d)) { if (x[1] - 60 > h) break; const R = RET.get(x[4]); if (x[1] + x[2] + 6 + (R ? RMAX : 0) < h || (R && R.x)) continue; O.push([x, h, dt]); } } return [q, O];
+  }
+  // où en est une course à l'instant h : arrêt i (à quai) ou en route vers i
+  function etapeN(q, x, h) { const [m, S] = x, H = heuresN(q, m, x[4]), n = H.A.length, v = h - S; if (v < H.D[0] - 30 || v > H.A[n - 1] + 6) return null; let i = 0; while (i < n - 1 && H.D[i] <= v) i++; return { i, H, n, quai: i === 0 || v >= H.A[i], v }; }
+  /** Vue de loin : tous les trains du cadre, un point chacun [clé, longitude, latitude, ligne]. */
+  async function pointsN({ date, t, cadre }) {
+    await voies(); const [q, L] = await enRoute(date, t), O = [], [x0, y0, x1, y1] = cadre;
+    for (const [x, h] of L) { const e = etapeN(q, x, h); if (!e) continue; const [s] = q.motifs[x[0]], [l, , st] = q.suites[s], i = Math.max(1, e.quai && e.i ? e.i : e.i || 1), c = chemin(q, q.parc[s][i - 1], q.qg[st[i - 1]], q.qg[st[i]]); if (c.b[0] > x1 || c.b[2] < x0 || c.b[1] > y1 || c.b[3] < y0) continue; const [a, b] = arretN(c, lgN(q, l)), z = e.quai ? (e.i ? b : a) : a + (b - a) * part(c, (e.v - e.H.D[e.i - 1]) / (e.H.A[e.i] - e.H.D[e.i - 1] || 1))[0], p = surC(c, z); if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue; O.push([x[4], Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5, l, e.H.R ? Math.round(e.H.R.a[Math.max(1, e.i)] / 6) : 0]); }
+    return O;
+  }
+  /** De près : le bout de voie autour de chaque train du cadre, comme `trains`, avec son allure. */
+  async function grands({ date, t, cadre, max = 260, cle }) {
+    await voies(); const [q, L] = await enRoute(date, t), O = [], m0 = 0.012, x0 = cadre[0] - m0, y0 = cadre[1] - m0, x1 = cadre[2] + m0, y1 = cadre[3] + m0;
+    for (const [x, h, dt] of L) {
+      const e = etapeN(q, x, h); if (!e) continue; const [m, S, , num, k] = x, [s] = q.motifs[m], [l, , st] = q.suites[s], i = e.i, dep = e.quai && i < e.n - 1 && (i === 0 || e.v > (e.H.A[i] + e.H.D[i]) / 2), j = e.quai ? (dep ? i + 1 : i) : i, c = chemin(q, q.parc[s][j - 1], q.qg[st[j - 1]], q.qg[st[j]]); if (k !== cle && (c.b[0] > x1 || c.b[2] < x0 || c.b[1] > y1 || c.b[3] < y0)) continue;      // à quai : sur la voie d'arrivée, puis sur celle du départ
+      const lg = lgN(q, l), [a, b] = arretN(c, lg), T0 = e.quai ? 0 : e.H.D[i - 1], T1 = e.quai ? 1 : e.H.A[i], u = e.quai ? (dep ? 0 : 1) : (e.v - T0) / (T1 - T0 || 1), f = part(c, u), z = a + (b - a) * f[0], p = surC(c, z); if (k !== cle && (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1)) continue;
+      const vit = e.quai ? 0 : (f[1] * (b - a)) / ((T1 - T0) * 10 || 1), av = Math.max(400, vit * 34 + 260), c0 = Math.max(0, z - lg / 2 - 160 - vit * 6), c1 = Math.min(c.c[c.n - 1], z + lg / 2 + av), P = [], pose = (s) => { const w = surC(c, s); P.push([Math.round(w[0] * 1e7) / 1e7, Math.round(w[1] * 1e7) / 1e7]); return w[2]; }, ia = pose(c0) + 1; for (let w = ia; w < c.n && c.c[w] < c1 - 0.5; w++) if (c.c[w] > c0 + 0.5) P.push([Math.round(c.x[w] * 1e7) / 1e7, Math.round(c.y[w] * 1e7) / 1e7]); pose(c1);
+      O.push({ k, l, n: 1, sens: 0, c: P, s0: a - c0, s1: b - c0, L: c1 - c0, lg, a: e.quai, dep: dep ? 1 : 0, ga: q.qg[st[e.quai ? i : i - 1]], gb: q.qg[st[i]], t0: (e.quai ? S + (i ? e.H.A[i] : e.H.D[0] - 30) : S + T0) - dt, t1: (e.quai ? S + (i === e.n - 1 ? e.H.A[i] + 6 : e.H.D[i]) : S + T1) - dt, al: e.quai ? null : [c.T, c.V, c.D], g: q.gares[q.qg[st[i]]][0], h: S - dt + (e.quai ? e.H.D[i] : e.H.A[i]), t: q.gares[q.qg[st[e.n - 1]]][0], num, v: Math.round(vit * 3.6), ...(e.H.R ? { e: e.H.R.a[i] } : {}) }); if (O.length >= max) return { L: O, trop: true };
+    }
+    return { L: O };
+  }
+  /** Retards annoncés : [numéro, date, [[gare, retard à l'arrivée, au départ (secondes), rang, voie]], supprimé]. Les gares se reconnaissent à leur numéro, sinon à leur rang. */
+  async function retards({ L, date: auj }) {   // auj : aujourd'hui ; les flux annoncent des trains un mois à l'avance, seuls ceux d'hier à demain nous intéressent
+    const q = await paquet('nat'), n = Date.now(); let nb = 0; const J_ = new Map();
+    for (const [num, date, A, x] of L) {
+      if (auj && Math.abs(Date.parse(date) - Date.parse(auj)) > 1e8) continue;
+      if (!J_.has(date)) { const G = new Map(); for (const c of await plats(date)) (G.get(c[3]) || G.set(c[3], []).get(c[3])).push(c); J_.set(date, G); }
+      for (const c of J_.get(date).get(String(num)) || []) { const st = q.suites[q.motifs[c[0]][0]][2], a = new Int32Array(st.length), d = new Int32Array(st.length), par_ = new Map(A.map((y) => [y[0], y])), vo = {}; let e = 0, vu = 0; const connu = st.some((k) => par_.has(q.gares[q.qg[k]][3])), r0 = A.length && A[0][3] === 0 ? 0 : 1, rang = connu ? null : A.length === st.length ? (i) => A[i] : (i) => A.find((y) => y[3] === i + r0); st.forEach((k, i) => { const y = connu ? par_.get(q.gares[q.qg[k]][3]) : rang(i); if (y && y[4]) vo[i] = y[4]; if (y && (y[1] != null || y[2] != null)) { vu++; a[i] = Math.round((y[1] ?? e * 10) / 10); d[i] = Math.round((y[2] ?? y[1] ?? e * 10) / 10); e = d[i]; } else a[i] = d[i] = e; }); if (!vu && !x) { if (Object.keys(vo).length) VOIES.set(c[4], vo); continue; } if (Object.keys(vo).length) VOIES.set(c[4], vo); for (let i = 1; i < st.length; i++) { const p = profil(q, c[0]); a[i] = Math.max(a[i], p.D[i - 1] + d[i - 1] - p.A[i] + 6); d[i] = Math.max(d[i], a[i] + p.A[i] - p.D[i]); } RET.set(c[4], { a, d, x: !!x, vu: n }); nb++; }
+    }
+    for (const [k, r] of RET) if (n - r.vu > 1500000) RET.delete(k); return { n: nb, total: RET.size };
+  }
+  /** L'état du réseau national à cet instant : par service, combien roulent, combien sont à l'heure, et les plus en retard. */
+  async function bilanN({ date, t, nb = 8 }) {
+    const [q, L] = await enRoute(date, t), G = new Map(), O = []; let suppr = 0;
+    for (const [x, h] of L) { const e = etapeN(q, x, h); if (!e) continue; const [l, , st] = q.suites[q.motifs[x[0]][0]], li = q.lignes[l], R = RET.get(x[4]), g = G.get(li.court) || G.set(li.court, { ligne: li, n: 0, su: 0, tard: 0, gros: 0 }).get(li.court); g.n++; if (!R) continue; g.su++; const r = Math.round(R.d[Math.max(0, Math.min(st.length - 1, e.quai ? e.i : e.i - 1))] / 6); if (r >= 5) g.tard++; if (r >= 15) g.gros++; if (r >= 5) O.push({ k: x[4], ligne: li, num: x[3], de: q.gares[q.qg[st[0]]][0], tete: q.gares[q.qg[st[st.length - 1]]][0], e: r }); }
+    for (const [k, r] of RET) if (r.x && k.split('|')[3] === date) suppr++; return { services: [...G.values()].sort((a, b) => b.n - a.n), total: [...G.values()].reduce((s, g) => s + g.n, 0), suivis: [...G.values()].reduce((s, g) => s + g.su, 0), supprimes: suppr, retards: O.sort((a, b) => b.e - a.e).slice(0, nb) };
+  }
+  /** Lignes et gares nationales, pour la carte. */
+  async function dessinN() { const q = await paquet('nat'), F = (await lire('../nat/lignes.json')).map(([g, d]) => { const c = []; for (let i = 0, a = 0, b = 0; i < d.length; i += 2) { a += d[i]; b += d[i + 1]; c.push([a / 1e4, b / 1e4]); } return [g, c]; }), n = new Float64Array(q.gares.length); q.motifs.forEach(([s]) => q.suites[s][2].forEach((k) => n[q.qg[k]]++)); return { lignes: q.lignes, traces: F, gares: q.gares.map((g, i) => ({ g: NAT + i, nom: g[0], ll: [g[1], g[2]], n: n[i] })), du: q.du, au: q.au }; }
+  /** Les voies visibles de près : rails des grandes lignes, là où le sol de la ville ne les dessine pas. */
+  async function railsN({ cadre: [x0, y0, x1, y1] }) { const V = await voies(), O = []; for (const v of V) { if (!v.b) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < v.n; i++) { a = Math.min(a, v.x[i]); c = Math.max(c, v.x[i]); b = Math.min(b, v.y[i]); d = Math.max(d, v.y[i]); } v.b = [a, b, c, d]; } if (v.b[0] > x1 || v.b[2] < x0 || v.b[1] > y1 || v.b[3] < y0) continue; let P = null; for (let i = 0; i < v.n - 1; i++) { const dedans = Math.max(v.x[i], v.x[i + 1]) >= x0 && Math.min(v.x[i], v.x[i + 1]) <= x1 && Math.max(v.y[i], v.y[i + 1]) >= y0 && Math.min(v.y[i], v.y[i + 1]) <= y1; if (dedans) { if (!P) O.push((P = [[v.x[i], v.y[i]]])); P.push([v.x[i + 1], v.y[i + 1]]); } else P = null; } } return O; }
   // ---------- bus en circulation ----------
   // Les horaires des bus sont donnés à la minute, et plusieurs arrêts tombent souvent dans la même : on répartit ceux d'une même
   // minute selon la distance qui les sépare. Résultat : l'instant de passage à chaque arrêt, depuis le départ du premier.
@@ -810,7 +911,7 @@ const RESEAU = (() => {
   async function lignesBus() { const q = await paquet('bus'); return q.lignes.map((l) => ({ id: l.id, mode: l.mode, court: l.court, long: l.long, coul: l.coul, texte: l.texte, reseau: l.reseau, bus: true })); }
   /**
    * Heures de passage des minutes voisines dans ces stations (métro, RER, trains) : pour les voyageurs des quais. Chaque passage :
-   * [ligne, station, sens de marche (est, nord), arrivée, départ, terminus ?] ; les heures en dizaines de secondes depuis minuit.
+   * [ligne, station, sens de marche (est, nord), arrivée, départ, terminus ?, direction, temps réel ?, lieu de l'arrêt] ; heures en dizaines de secondes depuis minuit.
    */
   const CAPS = new Map();
   async function passages({ date, t, gares, avant = 18, apres = 60 }) {
@@ -820,8 +921,8 @@ const RESEAU = (() => {
       for (const g of gares) for (const k of q.gq[g] || []) for (let i = 0; i < q.par[k].length; i += 2) {
         const s = q.par[k][i], p = q.par[k][i + 1], [l, , st] = q.suites[s], L = q.lignes[l]; if (L.mode !== 'metro' && L.mode !== 'rer' && L.mode !== 'train' && L.mode !== 'tram') continue;
         for (const m of M.act.get(s) || []) {
-          const S = M.get(m), { A, D } = profil(q, m); if (S[0] + A[p] > h + apres || S[S.length - 1] + D[p] < h - avant) continue; let c = CAPS.get(m + '|' + p); if (!c) { const T = TR.get(L.id); if (!T) { trace(q, l); continue; } if (!T.pret) continue; const pl = places(q, T.pret, m), tr = T.pret.t[T.pret.m[m]]; if (!pl) continue; const a = ici(tr, Math.max(0, pl[p] - 25)), b = ici(tr, Math.min(tr.c[tr.n - 1], pl[p] + 25)), n = hyp(b[0] - a[0], b[1] - a[1]) || 1; c = [(b[0] - a[0]) / n, (b[1] - a[1]) / n]; CAPS.set(m + '|' + p, c); }
-          for (const x of S) { if (x + D[p] < h - avant) continue; if (x + A[p] > h + apres) break; const e = ecart(`${L.id}|${m}|${x}|${d}`); O.push([l, g, c[0], c[1], x + A[p] - dt + e, x + D[p] - dt + e, p === st.length - 1 ? 1 : p === 0 ? -1 : 0]); }
+          const S = M.get(m), { A, D } = profil(q, m); if (S[0] + A[p] > h + apres || S[S.length - 1] + D[p] < h - avant) continue; let c = CAPS.get(m + '|' + p); if (!c) { const T = TR.get(L.id); if (!T) { trace(q, l); continue; } if (!T.pret) continue; const pl = places(q, T.pret, m), tr = T.pret.t[T.pret.m[m]]; if (!pl) continue; const a = ici(tr, Math.max(0, pl[p] - 25)), b = ici(tr, Math.min(tr.c[tr.n - 1], pl[p] + 25)), n = hyp(b[0] - a[0], b[1] - a[1]) || 1, z = ici(tr, pl[p]); c = [(b[0] - a[0]) / n, (b[1] - a[1]) / n, L0 + z[0] / KX, B0 + z[1] / KY]; CAPS.set(m + '|' + p, c); }
+          for (const x of S) { if (x + D[p] < h - avant) continue; if (x + A[p] > h + apres) break; const k_ = `${L.id}|${m}|${x}|${d}`, e = ecart(k_); O.push([l, g, c[0], c[1], x + A[p] - dt + e, x + D[p] - dt + e, p === st.length - 1 ? 1 : p === 0 ? -1 : 0, direction(q, m), DEC.has(k_) ? 1 : 0, c[2], c[3]]); }
         }
       }
     }
@@ -830,9 +931,11 @@ const RESEAU = (() => {
   /** Les lignes ferrées, dans l'ordre des plans. */
   async function lignes() { const q = await paquet('fer'), O = { metro: 0, rer: 1, train: 2, tram: 3, cable: 4, funiculaire: 5 }; return { L: q.lignes.filter((l) => l.court !== 'TER').sort((a, b) => O[a.mode] - O[b.mode] || a.court.localeCompare(b.court, 'fr', { numeric: true })), du: q.du, au: q.au }; }
   /** Nombre de trains qui roulent en ce moment dans toute la région. */
-  async function compte({ date, t, nom = 'fer' }) { const q = await paquet(nom); let n = 0; for (const [d, dt] of [[date, 0], [veille(date), J24]]) { if (dt && t > 5 * 360) continue; const M = await jour(nom, d), h = t + dt; for (const [m, S] of M) { const { A } = profil(q, m), fin = A[A.length - 1]; if (S[0] > h || S[S.length - 1] + fin < h) continue; for (let k = 0; k < S.length && S[k] <= h; k++) if (S[k] + fin >= h) n++; } } return n; }
+  async function compte({ date, t, nom = 'fer' }) { const q = await paquet(nom); let n = 0; if (nom === 'fer' && P.nat_) { const [Q, L] = await enRoute(date, t); for (const [x, h] of L) if (etapeN(Q, x, h)) n++; } for (const [d, dt] of [[date, 0], [veille(date), J24]]) { if (dt && t > 5 * 360) continue; const M = await jour(nom, d), h = t + dt; for (const [m, S] of M) { if (P.nat_ && nom === 'fer' && q.lignes[q.suites[q.motifs[m][0]][0]].court === 'TER') continue; const { A } = profil(q, m), fin = A[A.length - 1]; if (S[0] > h || S[S.length - 1] + fin < h) continue; for (let k = 0; k < S.length && S[k] <= h; k++) if (S[k] + fin >= h) n++; } } return n; }
   /** Le trajet d'un train touché : ses arrêts et leurs heures. */
-  async function course({ k }) { const q = await paquet(k.endsWith('|b') ? 'bus' : 'fer'), [, m_, s_, d] = k.split('|'), m = +m_, e = ecart(k), s = +s_ + e, [su] = q.motifs[m], [l, , st] = q.suites[su], { A, D } = profil(q, m); return { ligne: q.lignes[l], tete: direction(q, m), mission: mission(q, m), date: d, retard: DEC.has(k) ? e / 6 : null, arrets: st.map((a, i) => ({ nom: q.gares[q.qg[a]][0], arr: (s + A[i]) / 6, dep: (s + D[i]) / 6, ll: [q.quais[a][1], q.quais[a][2]] })) }; }
+  async function course({ k }) {
+    if (k.endsWith('|n')) { const q = await paquet('nat'), [, m_, s_, d] = k.split('|'), m = +m_, s = +s_, [su] = q.motifs[m], [l, , st] = q.suites[su], H = heuresN(q, m, k), num = ((await plats(d)).find((x) => x[4] === k) || [])[3] || ''; return { ligne: q.lignes[l], tete: q.gares[q.qg[st[st.length - 1]]][0], mission: '', num, date: d, supprime: !!(H.R && H.R.x), retard: H.R ? H.R.a[st.length - 1] / 6 : null, arrets: st.map((a, i) => ({ nom: q.gares[q.qg[a]][0], arr: (s + H.A[i]) / 6, dep: (s + H.D[i]) / 6, ll: [q.gares[q.qg[a]][1], q.gares[q.qg[a]][2]], ...(H.R ? { e: Math.round(H.R.d[i] / 6) } : {}), ...((VOIES.get(k) || {})[i] ? { voie: VOIES.get(k)[i] } : {}) })) }; }
+    const q = await paquet(k.endsWith('|b') ? 'bus' : 'fer'), [, m_, s_, d] = k.split('|'), m = +m_, e = ecart(k), s = +s_ + e, [su] = q.motifs[m], [l, , st] = q.suites[su], { A, D } = profil(q, m); return { ligne: q.lignes[l], tete: direction(q, m), mission: mission(q, m), date: d, retard: DEC.has(k) ? e / 6 : null, arrets: st.map((a, i) => ({ nom: q.gares[q.qg[a]][0], arr: (s + A[i]) / 6, dep: (s + D[i]) / 6, ll: [q.quais[a][1], q.quais[a][2]] })) }; }
   // Arrêts de bus du cadre : un point par poteau [arrêt + 100 000, nom, longitude, latitude, lignes, zone officielle]. Le numéro de l'arrêt s'emploie comme
   // celui d'une station dans `departs` : les cent mille qui le précèdent disent qu'il s'agit d'un arrêt de bus.
   const ARRET = 1e5;
@@ -847,40 +950,58 @@ const RESEAU = (() => {
       for (const [d, dt] of [[date, 0], [veille(date), J24]]) {
         if (dt && t > 5 * 360) continue; const M = await jour(nom, d), h = t + dt;
         for (const g of voulu) for (const a of q.gq[g]) for (let i = 0; i < q.par[a].length; i += 2) {
-          const s = q.par[a][i], p = q.par[a][i + 1], [l, sens, st, fl] = q.suites[s]; if (p === st.length - 1 || (fl && fl[p] & 2)) continue; for (const m of M.act.get(s) || []) { const S = M.get(m), D = profil(q, m).D[p]; let u = 0, v = S.length; while (u < v) { const w = (u + v) >> 1; if (S[w] + D < h) u = w + 1; else v = w; } const te = direction(q, m), c = nom + l + '|' + sens + '|' + te; for (let z = u; z < Math.min(S.length, u + nb); z++) { const e = G.get(c) || G.set(c, { l, nom, sens, tete: te, q: a, D: [] }).get(c); e.D.push([(S[z] + D - dt) / 6, m, S[z]]); } }
+          const s = q.par[a][i], p = q.par[a][i + 1], [l, sens, st, fl] = q.suites[s]; if (p === st.length - 1 || (fl && fl[p] & 2) || (P.nat_ && q.lignes[l].court === 'TER')) continue; for (const m of M.act.get(s) || []) { const S = M.get(m), D = profil(q, m).D[p]; let u = 0, v = S.length; while (u < v) { const w = (u + v) >> 1; if (S[w] + D < h) u = w + 1; else v = w; } const te = direction(q, m), c = nom + l + '|' + sens + '|' + te; for (let z = u; z < Math.min(S.length, u + nb); z++) { const e = G.get(c) || G.set(c, { l, nom, sens, tete: te, q: a, D: [] }).get(c); e.D.push([(S[z] + D - dt) / 6, m, S[z]]); } }
         }
       }
       for (const e of G.values()) { e.D.sort((a, b) => a[0] - b[0]); e.D = e.D.filter((x, i) => !i || x[0] - e.D[i - 1][0] > 0.05).slice(0, nb); R.push({ ligne: q.lignes[e.l], sens: e.sens, tete: e.tete, quai: q.quais[e.q][3], voie: q.quais[e.q][4] || '', dep: e.D.map((x) => x[0]) }); }
     }
     const O = { metro: 0, rer: 1, train: 2, tram: 3, cable: 4, funiculaire: 5, bus: 6, nuit: 7 }; return R.sort((a, b) => O[a.ligne.mode] - O[b.ligne.mode] || a.ligne.court.localeCompare(b.ligne.court, 'fr', { numeric: true }) || a.sens - b.sens || a.dep[0] - b.dep[0]);
   }
+  /** Le tableau des départs d'une gare : [{ k, ligne, num, tete, via, h (minutes), e (retard, minutes), supprime }], dans l'ordre des heures. */
+  async function departsN({ date, t, gare, nb = 12, arrivees = false }) {
+    let q; try { q = await paquet('nat'); } catch (_) { return []; } const f = gare < NAT ? (await paquet('fer')).gares[gare] : null, G = new Set(gare >= NAT ? [gare - NAT] : f ? q.gares.map((g, i) => i).filter((i) => hyp(X(q.gares[i][1]) - X(f[1]), Y(q.gares[i][2]) - Y(f[2])) < 420) : []), O = []; if (!G.size) return O;
+    if (!q.poids) { q.poids = new Float64Array(q.gares.length); q.motifs.forEach(([s]) => q.suites[s][2].forEach((k) => q.poids[q.qg[k]]++)); }
+    for (const [d, dt] of [[date, 0], [veille(date), J24]]) {
+      if (dt && t > 15 * 360) continue; const M = await jour('nat', d), h = t + dt; for (const g of G) for (const a of q.gq[g]) for (let i = 0; i < q.par[a].length; i += 2) {
+        const s = q.par[a][i], p = q.par[a][i + 1], [l, , st, fl] = q.suites[s], bout_ = arrivees ? 0 : st.length - 1; if (p === bout_ || (fl && fl[p] & (arrivees ? 1 : 2))) continue;
+        for (const m of M.act.get(s) || []) { const S = M.get(m), N = M.num.get(m) || []; for (let z = 0; z < S.length; z++) { const k = `${q.lignes[l].id}|${m}|${S[z]}|${d}|n`, H = heuresN(q, m, k), v = S[z] + (arrivees ? H.A : H.D)[p]; if (v < h - 3 || v > h + 1500) continue; const e = H.R ? (arrivees ? H.R.a : H.R.d)[p] : 0, entre = arrivees ? st.slice(1, p) : st.slice(p + 1, -1); O.push({ k, ligne: q.lignes[l], num: N[z] || '', tete: q.gares[q.qg[st[arrivees ? 0 : st.length - 1]]][0], via: entre.map((x) => q.qg[x]).sort((x, y) => q.poids[y] - q.poids[x]).slice(0, 3).map((x) => [entre.findIndex((w) => q.qg[w] === x), q.gares[x][0]]).sort((x, y) => x[0] - y[0]).map((x) => x[1]), h: (v - e - dt) / 6, e: H.R ? Math.round(e / 6) : null, supprime: !!(H.R && H.R.x), voie: (VOIES.get(k) || {})[p] || '' }); } }
+      }
+    }
+    return O.sort((a, b) => a.h + (a.e || 0) - b.h - (b.e || 0)).slice(0, nb);
+  }
   // ---------- itinéraires ----------
   const marche = (d) => Math.round((d * 1.27) / PAS / 10);   // mètres à vol d'oiseau → dizaines de secondes
   const voisins = (q, x, y, r) => { const o = [], a = Math.floor((x - r) / 400), b = Math.floor((x + r) / 400), c = Math.floor((y - r) / 400), d = Math.floor((y + r) / 400); for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) for (const k of q.grille.get(i + '_' + j) || []) { const e = hyp(q.qx[k] - x, q.qy[k] - y); if (e <= r) o.push([k, e]); } return o.sort((u, v) => u[1] - v[1]); };
-  // Un seul réseau pour le calcul : les quais du ferré, puis ceux des bus.
+  // Un seul réseau pour le calcul : les quais du ferré, puis ceux des bus, puis les gares des grandes lignes.
   async function reunit(date, bus) {
-    const cle = date + bus; if (reunit.c && reunit.c.cle === cle) return reunit.c; const R = [], f = await paquet('fer'), b = bus ? await paquet('bus') : null, nf = f.quais.length, n = nf + (b ? b.quais.length : 0), prec = veille(date);
-    for (const [q, o] of b ? [[f, 0], [b, nf]] : [[f, 0]]) { const M = await jour(q.nom, date), V = await jour(q.nom, prec); R.push({ q, o, M, V }); }
-    const pied = new Array(n); return (reunit.c = { cle, date, prec, R, nf, n, pied, x: (k) => (k < nf ? f.qx[k] : b.qx[k - nf]), y: (k) => (k < nf ? f.qy[k] : b.qy[k - nf]), g: (k) => (k < nf ? f.gares[f.qg[k]] : b.gares[b.qg[k - nf]]), qq: (k) => (k < nf ? f.quais[k] : b.quais[k - nf]),
-      // correspondances à pied : temps officiels entre quais du ferré, sinon à vol d'oiseau jusqu'à 350 m
-      apied(k) { let r = pied[k]; if (r) return r; const m = new Map(), x = this.x(k), y = this.y(k); if (k < nf) { for (const j of f.gq[f.qg[k]]) if (j !== k) m.set(j, Math.max(6, marche(hyp(f.qx[j] - x, f.qy[j] - y)) + 6)); const c = f.corr.get(k) || []; for (let i = 0; i < c.length; i += 2) m.set(c[i], Math.max(6, c[i + 1])); } for (const { q, o } of R) for (const [j, d] of voisins(q, x, y, 350)) if (j + o !== k && !m.has(j + o)) m.set(j + o, marche(d) + (k < nf || o < nf ? 6 : 2)); r = pied[k] = [...m].flat(); return r; } });
+    const cle = date + bus; if (reunit.c && reunit.c.cle === cle) return reunit.c; const R = [], f = await paquet('fer'), b = bus ? await paquet('bus') : null, nat = await paquet('nat').catch(() => null), nf = f.quais.length, nb = nf + (b ? b.quais.length : 0), n = nb + (nat ? nat.quais.length : 0), prec = veille(date);
+    for (const [q, o, c] of [[f, 0, 'f'], [b, nf, 'b'], [nat, nb, 'n']]) { if (!q) { R.push(null); continue; } const M = await jour(q.nom, date), V = await jour(q.nom, prec); R.push({ q, o, c, M, V }); }
+    const pied = new Array(n), de = (k) => (k < nf ? R[0] : k < nb ? R[1] : R[2]); return (reunit.c = { cle, date, prec, R, nf, nb, n, pied, de, x: (k) => de(k).q.qx[k - de(k).o], y: (k) => de(k).q.qy[k - de(k).o], g: (k) => { const { q, o } = de(k); return q.gares[q.qg[k - o]]; }, qq: (k) => de(k).q.quais[k - de(k).o],
+      // correspondances à pied : temps officiels entre quais du ferré, sinon à vol d'oiseau : 350 m, ou 520 m depuis une grande gare
+      apied(k) { let r = pied[k]; if (r) return r; const m = new Map(), x = this.x(k), y = this.y(k); if (k < nf) { for (const j of f.gq[f.qg[k]]) if (j !== k) m.set(j, Math.max(6, marche(hyp(f.qx[j] - x, f.qy[j] - y)) + 6)); const c = f.corr.get(k) || []; for (let i = 0; i < c.length; i += 2) m.set(c[i], Math.max(6, c[i + 1])); } for (const P_ of R) if (P_) for (const [j, d] of voisins(P_.q, x, y, k >= nb || P_.c === 'n' ? 520 : 350)) if (j + P_.o !== k && !m.has(j + P_.o)) m.set(j + P_.o, marche(d) + (k >= nb || P_.c === 'n' ? 12 : k < nf || P_.o < nf ? 6 : 2)); r = pied[k] = [...m].flat(); return r; } });
   }
   const INF = 1e9;
   function raptor(N, dep, arrivee, t0, tours, evite) {
     const { n } = N, best = new Int32Array(n).fill(INF), T = [new Int32Array(n).fill(INF)], Pr = [new Array(n)]; let cible = INF, marq = new Set(), sols = []; for (const [k, t] of dep) { const h = t0 + t; if (h < T[0][k]) { T[0][k] = best[k] = h; marq.add(k); } }
     const sortie = new Map(arrivee);
     for (let r = 1; r <= tours; r++) {
-      const tp = T[r - 1], tn = Int32Array.from(tp), pr = new Array(n), Q = new Map(); for (const k of marq) for (const { q, o } of N.R) { const a = k - o; if (a < 0 || a >= q.quais.length || (o === 0 && k >= N.nf)) continue; const L = q.par[a]; for (let i = 0; i < L.length; i += 2) { const c = o ? -1 - L[i] : L[i], p = Q.get(c); if (p === undefined || p > L[i + 1]) Q.set(c, L[i + 1]); } }
+      const tp = T[r - 1], tn = Int32Array.from(tp), pr = new Array(n), Q = new Map(); for (const k of marq) { const D_ = N.de(k), id = N.R.indexOf(D_), L = D_.q.par[k - D_.o]; for (let i = 0; i < L.length; i += 2) { const c = L[i] * 3 + id, p = Q.get(c); if (p === undefined || p > L[i + 1]) Q.set(c, L[i + 1]); } }
       const neuf = new Set();
       for (const [c, p0] of Q) {
-        const R = c < 0 ? N.R[1] : N.R[0], s = c < 0 ? -1 - c : c, { q, o } = R, [l, , st, fl] = q.suites[s]; if (evite && evite.has((o ? 'b' : 'f') + l)) continue;
+        const R = N.R[c % 3], s = (c / 3) | 0, { q, o } = R, [l, , st, fl] = q.suites[s], cor = R.c === 'n' ? (r > 1 ? 30 : 12) : r > 1 ? 6 : 0; if ((evite && evite.has(R.c + l)) || (R.c === 'f' && P.nat_ && q.lignes[l].court === 'TER')) continue;
         for (const [M, dt] of [[R.M, 0], [R.V, J24]]) {
-          if (dt && t0 > 5 * 360) continue;
+          if (dt && t0 > (R.c === 'n' ? 12 : 5) * 360) continue;
           for (const m of M.act.get(s) || []) {
+            if (R.c === 'n') {   // peu de départs par parcours : chacun a ses heures, retard compris
+              const S = M.get(m), dj = dt ? N.prec : N.date; for (let z = 0; z < S.length; z++) {
+                const H = heuresN(q, m, `${q.lignes[l].id}|${m}|${S[z]}|${dj}|n`), h0 = S[z] - dt; if ((H.R && H.R.x) || h0 + H.A[st.length - 1] < t0) continue; let bp = -1;
+                for (let p = p0; p < st.length; p++) { const k = st[p] + o; if (bp >= 0 && !(fl && fl[p] & 1)) { const h = h0 + H.A[p]; if (h < best[k] && h < cible) { best[k] = tn[k] = h; pr[k] = { R, m, z, dt, a: bp, b: p }; neuf.add(k); const e = sortie.get(k); if (e !== undefined && h + e < cible) { cible = h + e; sols[r] = { k, t: cible }; } } } const w = tp[k]; if (bp < 0 && w < INF && !(fl && fl[p] & 2) && p < st.length - 1 && w + cor <= h0 + H.D[p]) bp = p; }
+              } continue;
+            }
             const S = M.get(m), { A, D } = profil(q, m), ns = S.length; if (S[ns - 1] - dt + D[st.length - 1] < t0) continue; let z = ns, bp = -1;
             for (let p = p0; p < st.length; p++) {
               const k = st[p] + o; if (z < ns && !(fl && fl[p] & 1)) { const h = S[z] - dt + A[p]; if (h < best[k] && h < cible) { best[k] = tn[k] = h; pr[k] = { R, m, z, dt, a: bp, b: p }; neuf.add(k); const e = sortie.get(k); if (e !== undefined && h + e < cible) { cible = h + e; sols[r] = { k, t: cible }; } } }
-              const w = tp[k]; if (w < INF && !(fl && fl[p] & 2) && p < st.length - 1) { const v = w + dt - D[p] + (r > 1 ? 6 : 0); if (z === ns || S[z] > v) { let u = 0, y = z; while (u < y) { const x = (u + y) >> 1; if (S[x] < v) u = x + 1; else y = x; } if (u < ns && (u < z || z === ns)) { z = u; bp = p; } } }
+              const w = tp[k]; if (w < INF && !(fl && fl[p] & 2) && p < st.length - 1) { const v = w + dt - D[p] + cor; if (z === ns || S[z] > v) { let u = 0, y = z; while (u < y) { const x = (u + y) >> 1; if (S[x] < v) u = x + 1; else y = x; } if (u < ns && (u < z || z === ns)) { z = u; bp = p; } } }
             }
           }
         }
@@ -894,7 +1015,7 @@ const RESEAU = (() => {
   }
   /** Trajets en transport de a vers b ([lon, lat]). h : heure (minutes) ; sens « depart » ou « arrive ». */
   async function trajets({ a, b, date, h, type = 'depart', bus = true }) {
-    const N = await reunit(date, bus), ax = X(a[0]), ay = Y(a[1]), bx = X(b[0]), by = Y(b[1]), dist = hyp(ax - bx, ay - by), acces = (x, y) => { let L = []; for (const { q, o } of N.R) { let v = voisins(q, x, y, o ? 700 : 1300); if (!o && v.length < 6) v = voisins(q, x, y, 4500).slice(0, 14); L = L.concat(v.slice(0, o ? 45 : 60).map(([k, d]) => [k + o, marche(d) + (o ? 0 : 3)])); } return L; }, D = acces(ax, ay), E = acces(bx, by), vus = new Map(), O = [];
+    const N = await reunit(date, bus), ax = X(a[0]), ay = Y(a[1]), bx = X(b[0]), by = Y(b[1]), dist = hyp(ax - bx, ay - by), acces = (x, y) => { let L = []; for (const P_ of N.R) { if (!P_) continue; const { q, o, c } = P_; let v = voisins(q, x, y, c === 'b' ? 700 : 1300); if (c === 'f' && v.length < 6) v = voisins(q, x, y, 4500).slice(0, 14); if (c === 'n' && !v.length) v = voisins(q, x, y, 6000).slice(0, 3); L = L.concat(v.slice(0, c === 'b' ? 45 : 60).map(([k, d]) => [k + o, marche(d) + (c === 'b' ? 0 : 3)])); } return L; }, D = acces(ax, ay), E = acces(bx, by), vus = new Map(), O = [];
     if (!D.length || !E.length) return []; const dm = new Map(D), em = new Map(E);
     const joue = (t0, evite) => { let der = INF; for (const s of raptor(N, D, E, t0, 5, evite)) { const o = forme(N, s, a, b, dm, em); if (!o) continue; const c = o.cle + '|' + o.depart; if (!vus.has(c)) { vus.set(c, 1); O.push(o); } der = Math.min(der, o.depart); } return der; };
     const t = Math.round(h * 6);
@@ -904,21 +1025,30 @@ const RESEAU = (() => {
   }
   function forme(N, s, a, b, dm, em) {
     const legs = [], lignes = [], ll = (k) => [N.qq(k)[1], N.qq(k)[2]], J = s.J, pre = J[0]; const S0 = (j) => (j.R.o ? j.R : j.R)[j.dt ? 'V' : 'M'].get(j.m)[j.z] - j.dt, w0 = dm.get(s.k0), w1 = em.get(s.k1); if (w0 === undefined || w1 === undefined) return null; for (let i = 1; i < J.length; i++) if (!J[i].pied && !J[i - 1].pied && J[i].R === J[i - 1].R && J[i].R.q.motifs[J[i].m][0] === J[i].R.q.motifs[J[i - 1].m][0]) return null;   // descendre pour remonter dans la même ligne : non
-    const h0 = S0(pre) + profil(pre.R.q, pre.m).D[pre.a]; let cle = '';
+    const HJ = (j) => (j.R.c === 'n' ? heuresN(j.R.q, j.m, `${j.R.q.lignes[j.R.q.suites[j.R.q.motifs[j.m][0]][0]].id}|${j.m}|${S0(j) + j.dt}|${j.dt ? N.prec : N.date}|n`) : profil(j.R.q, j.m)), h0 = S0(pre) + HJ(pre).D[pre.a]; let cle = '';
     legs.push({ pied: true, a, b: ll(s.k0), min: w0 / 6, vers: N.g(s.k0)[0] });
     for (const j of J) {
       if (j.pied) { legs.push({ pied: true, a: ll(j.a), b: ll(j.b), min: j.d / 6, vers: N.g(j.b)[0], corresp: true, meme: N.g(j.a)[0] === N.g(j.b)[0] }); continue; }
-      const { q, o } = j.R, [su, te] = q.motifs[j.m], [l, sens, st] = q.suites[su], { A, D } = profil(q, j.m), t0 = S0(j), L = q.lignes[l]; lignes.push((o ? 'b' : 'f') + l); cle += L.id + ':' + N.g(j.qa)[0] + '>' + N.g(j.qb)[0] + '+';
-      legs.push({ ligne: L, nom: q.nom, l, m: j.m, i0: j.a, i1: j.b, sens, zone: N.g(j.qa)[3], tete: direction(q, j.m), mission: mission(q, j.m), de: N.g(j.qa)[0], vers: N.g(j.qb)[0], a: ll(j.qa), b: ll(j.qb), quai: N.qq(j.qa)[3], voie: N.qq(j.qa)[4] || '', quaiB: N.qq(j.qb)[3], dep: (t0 + D[j.a]) / 6, arr: (t0 + A[j.b]) / 6, k: `${L.id}|${j.m}|${t0 + j.dt}|${j.dt ? N.prec : N.date}${o ? '|b' : ''}`, dt: j.dt, arrets: st.slice(j.a, j.b + 1).map((x, i) => ({ nom: N.g(x + o)[0], h: (t0 + A[j.a + i]) / 6, ll: ll(x + o) })) });
+      const { q, o } = j.R, [su, te] = q.motifs[j.m], [l, sens, st] = q.suites[su], H_ = HJ(j), { A, D } = H_, t0 = S0(j), L = q.lignes[l]; lignes.push(j.R.c + l); cle += L.id + ':' + N.g(j.qa)[0] + '>' + N.g(j.qb)[0] + '+';
+      legs.push({ ligne: L, nom: q.nom, l, m: j.m, i0: j.a, i1: j.b, sens, zone: N.g(j.qa)[3], tete: direction(q, j.m), mission: mission(q, j.m), de: N.g(j.qa)[0], vers: N.g(j.qb)[0], a: ll(j.qa), b: ll(j.qb), quai: N.qq(j.qa)[3], voie: N.qq(j.qa)[4] || '', quaiB: N.qq(j.qb)[3], dep: (t0 + D[j.a]) / 6, arr: (t0 + A[j.b]) / 6, k: `${L.id}|${j.m}|${t0 + j.dt}|${j.dt ? N.prec : N.date}${j.R.c === 'f' ? '' : '|' + j.R.c}`, ...(j.R.c === 'n' ? { num: (j.R[j.dt ? 'V' : 'M'].num.get(j.m) || [])[j.z] || '', ...(H_.R ? { retard: Math.round(H_.R.d[j.a] / 6) } : {}) } : {}), dt: j.dt, arrets: st.slice(j.a, j.b + 1).map((x, i) => ({ nom: N.g(x + o)[0], h: (t0 + A[j.a + i]) / 6, ll: ll(x + o) })) });
     }
     legs.push({ pied: true, a: ll(s.k1), b, min: w1 / 6, vers: '', fin: true }); return { legs, lignes, cle, depart: (h0 - w0) / 6, arrivee: s.t / 6, pied: legs.filter((x) => x.pied).reduce((u, x) => u + x.min, 0), rames: lignes.length };
   }
   /** Complète les tronçons retenus : tracé réel, place des arrêts (mètres), deux arrêts de plus si on rate la descente, autres départs. */
+  async function traceN(q, m, i0, i2) {
+    await voies(); const [s] = q.motifs[m], st = q.suites[s][2], c = [], pos = [0]; let z = 0; for (let i = i0; i < i2; i++) {
+      const r = chemin(q, q.parc[s][i], q.qg[st[i]], q.qg[st[i + 1]]), [a, b] = [r.e0, r.c[r.n - 1] - r.e1], P_ = []; for (let j = 0; j < r.n; j++) if (r.c[j] >= a && r.c[j] <= b) P_.push([r.x[j], r.y[j], r.c[j] - a]);
+      // vu de loin, un point tous les 12 m d'écart suffit
+      const garde = [0], f = (u, v) => { let dm = 0, k = -1; const [ax, ay] = P_[u], [bx, by] = P_[v], co = Math.cos(ay * RAD) * KM, dx = (bx - ax) * co, dy = (by - ay) * KM, l2 = dx * dx + dy * dy || 1; for (let w = u + 1; w < v; w++) { const px = (P_[w][0] - ax) * co, py = (P_[w][1] - ay) * KM, t = Math.max(0, Math.min(1, (px * dx + py * dy) / l2)), d = hyp(px - dx * t, py - dy * t); if (d > dm) { dm = d; k = w; } } if (dm > 12) { f(u, k); f(k, v); } else garde.push(v); }; if (P_.length > 1) f(0, P_.length - 1); for (const g of garde) if (P_[g] && (g || !c.length)) c.push([Math.round(P_[g][0] * 1e6) / 1e6, Math.round(P_[g][1] * 1e6) / 1e6]); z += b - a; pos.push(z);
+    }
+    return { c, pos };
+  }
   async function complete(O, date) {
     for (const o of O) for (const g of o.legs) if (g.ligne && !g.trace) {
-      const q = await paquet(g.nom), T = await trace(q, g.l), p = places(q, T, g.m), st = q.suites[q.motifs[g.m][0]][2], { A } = profil(q, g.m), i2 = Math.min(st.length - 1, g.i1 + 2), nom = (a) => q.gares[q.qg[a]][0], ll = (a) => [q.quais[a][1], q.quais[a][2]], t0 = +g.k.split('|')[2] - (g.dt || 0);
+      const q = await paquet(g.nom), nat = g.nom === 'nat', T = nat ? null : await trace(q, g.l), p = nat ? null : places(q, T, g.m), st = q.suites[q.motifs[g.m][0]][2], { A } = nat ? heuresN(q, g.m, g.k) : profil(q, g.m), i2 = Math.min(st.length - 1, g.i1 + 2), nom = (a) => q.gares[q.qg[a]][0], ll = (a) => [q.quais[a][1], q.quais[a][2]], t0 = +g.k.split('|')[2] - (g.dt || 0);
       g.apres = st.slice(g.i1 + 1, i2 + 1).map((a, i) => ({ nom: nom(a), h: (t0 + A[g.i1 + 1 + i]) / 6, ll: ll(a) }));
-      if (p) { g.trace = bout(T.t[T.s ? T.s[q.motifs[g.m][0]] : T.m[g.m]], p[g.i0], p[i2]); g.m = undefined; for (let i = 0; i <= i2 - g.i0; i++) (g.arrets[i] || g.apres[i - g.arrets.length]).c = Math.round(p[g.i0 + i] - p[g.i0]); }
+      if (nat) { const x = await traceN(q, g.m, g.i0, i2); g.trace = x.c; for (let i = 0; i <= i2 - g.i0; i++) (g.arrets[i] || g.apres[i - g.arrets.length]).c = Math.round(x.pos[i]); g.m = undefined; }
+      else if (p) { g.trace = bout(T.t[T.s ? T.s[q.motifs[g.m][0]] : T.m[g.m]], p[g.i0], p[i2]); g.m = undefined; for (let i = 0; i <= i2 - g.i0; i++) (g.arrets[i] || g.apres[i - g.arrets.length]).c = Math.round(p[g.i0 + i] - p[g.i0]); }
       else { g.trace = [...g.arrets, ...g.apres].map((x) => x.ll); let c = 0; [...g.arrets, ...g.apres].forEach((x, i, L) => { if (i) c += hyp(X(x.ll[0]) - X(L[i - 1].ll[0]), Y(x.ll[1]) - Y(L[i - 1].ll[1])); x.c = Math.round(c); }); }
       g.alt = await memes(q, g.l, st[g.i0], st[g.i1], date, g.dep); g.m = g.i0 = g.i1 = g.l = g.dt = undefined;
     }
@@ -926,7 +1056,7 @@ const RESEAU = (() => {
   }
   // les départs de la même ligne entre les mêmes stations, un peu avant et après (pour en changer sans tout recalculer)
   async function memes(q, l, a, b, date, dep) {
-    const O = []; for (const [d, dt] of [[date, 0], [veille(date), J24]]) { if (dt && dep > 300) continue; const M = await jour(q.nom, d), h0 = (dep - 25) * 6 + dt, h1 = (dep + 100) * 6 + dt; for (const k of q.gq[q.qg[a]]) for (let i = 0; i < q.par[k].length; i += 2) { const s = q.par[k][i], p = q.par[k][i + 1], [ls, , st, fl] = q.suites[s]; if (ls !== l || (fl && fl[p] & 2)) continue; let r = -1; for (let j = p + 1; j < st.length; j++) if (q.qg[st[j]] === q.qg[b]) { r = j; break; } if (r < 0) continue; for (const m of M.act.get(s) || []) { const { A, D } = profil(q, m), S = M.get(m); for (const t of S) { if (t + D[p] < h0) continue; if (t + D[p] > h1) break; O.push([(t + D[p] - dt) / 6, (t + A[r] - dt) / 6, `${q.lignes[l].id}|${m}|${t}|${d}${q.nom === 'bus' ? '|b' : ''}`, direction(q, m), r - p, q.quais[k][3], q.quais[k][4] || '']); } } } }
+    const O = [], nat = q.nom === 'nat'; for (const [d, dt] of [[date, 0], [veille(date), J24]]) { if (dt && dep > (nat ? 900 : 300)) continue; const M = await jour(q.nom, d), h0 = (dep - (nat ? 200 : 25)) * 6 + dt, h1 = (dep + (nat ? 420 : 100)) * 6 + dt; for (const k of q.gq[q.qg[a]]) for (let i = 0; i < q.par[k].length; i += 2) { const s = q.par[k][i], p = q.par[k][i + 1], [ls, , st, fl] = q.suites[s]; if (ls !== l || (fl && fl[p] & 2)) continue; let r = -1; for (let j = p + 1; j < st.length; j++) if (q.qg[st[j]] === q.qg[b]) { r = j; break; } if (r < 0) continue; for (const m of M.act.get(s) || []) { const S = M.get(m), pro = profil(q, m); for (let z = 0; z < S.length; z++) { const t = S[z]; if (t + pro.D[p] < h0 - (nat ? RMAX : 0)) continue; if (t + pro.D[p] > h1) break; const key = `${q.lignes[l].id}|${m}|${t}|${d}${q.nom === 'bus' ? '|b' : nat ? '|n' : ''}`, H = nat ? heuresN(q, m, key) : pro; if (nat && ((H.R && H.R.x) || t + H.D[p] < h0)) continue; O.push([(t + H.D[p] - dt) / 6, (t + H.A[r] - dt) / 6, key, direction(q, m), r - p, q.quais[k][3], q.quais[k][4] || '', ...(nat ? [(M.num.get(m) || [])[z] || '', H.R ? Math.round(H.R.d[p] / 6) : null] : [])]); } } } }
     O.sort((x, y) => x[0] - y[0] || x[1] - y[1]); return O.filter((x, i) => !i || x[0] - O[i - 1][0] > 0.05).slice(0, 26);
   }
   /** Les meilleures propositions, comme on les choisirait soi-même : arriver tôt, sans trop marcher ni changer. */
@@ -940,19 +1070,45 @@ const RESEAU = (() => {
     const q = await paquet('fer'), F = [], G = new Map();
     for (let l = 0; l < q.lignes.length; l++) { const L = q.lignes[l]; if (modes && !modes.includes(L.mode)) continue; if (L.court === 'TER') continue; const T = await trace(q, l), poids = new Map(); q.motifs.forEach(([s], m) => { if (q.suites[s][0] !== l || T.m[m] === undefined) return; poids.set(T.m[m], (poids.get(T.m[m]) || 0) + 1); });
       // du tracé le plus long au plus court : on ne garde que ce qui n'est pas déjà couvert
-      const vus = new Set(), cell = (x, y) => Math.round(x / 45) + '_' + Math.round(y / 45); for (const [i] of [...poids].sort((a, b) => T.t[b[0]].c[T.t[b[0]].n - 1] - T.t[a[0]].c[T.t[a[0]].n - 1])) { const t = T.t[i], tot = t.c[t.n - 1]; let c0 = -1, der = 0; const pose = (c1) => { if (c0 >= 0 && c1 - c0 > 120) F.push({ l, c: bout(t, c0, c1) }); c0 = -1; }; const ajout = []; for (let c = 0; c <= tot + 29; c += 30) { const p = ici(t, Math.min(c, tot)), k = cell(p[0], p[1]); let deja = false; for (let u = -1; u < 2 && !deja; u++) for (let v = -1; v < 2; v++) if (vus.has(Math.round(p[0] / 45) + u + '_' + (Math.round(p[1] / 45) + v))) { deja = true; break; } if (!deja) { if (c0 < 0) c0 = Math.max(0, c - 60); ajout.push(k); } else if (c0 >= 0) pose(Math.min(tot, c + 30)); der = c; } pose(tot); ajout.forEach((k) => vus.add(k)); }
+      let LT; if (T.exact) { const W = new Map(); for (const k of Object.keys(T.k)) for (const h of T.k[k].slice(1, -1)) W.set(h, (W.get(h) || 0) + q.ms[k].length); LT = [...W].filter(([h]) => T.h[h].n > 1).sort((a, b) => b[1] - a[1]).map(([h]) => T.h[h]); } else LT = [...poids].map(([i]) => T.t[i]).sort((a, b) => b.c[b.n - 1] - a.c[a.n - 1]);
+      const vus = new Set(), cell = (x, y) => Math.round(x / 45) + '_' + Math.round(y / 45); for (const t of LT) { const tot = t.c[t.n - 1]; let c0 = -1, der = 0; const pose = (c1) => { if (c0 >= 0 && c1 - c0 > 120) F.push({ l, c: bout(t, c0, c1) }); c0 = -1; }; const ajout = []; for (let c = 0; c <= tot + 29; c += 30) { const p = ici(t, Math.min(c, tot)), k = cell(p[0], p[1]); let deja = false; for (let u = -1; u < 2 && !deja; u++) for (let v = -1; v < 2; v++) if (vus.has(Math.round(p[0] / 45) + u + '_' + (Math.round(p[1] / 45) + v))) { deja = true; break; } if (!deja) { if (c0 < 0) c0 = Math.max(0, c - 60); ajout.push(k); } else if (c0 >= 0) pose(Math.min(tot, c + 30)); der = c; } pose(tot); ajout.forEach((k) => vus.add(k)); }
       q.suites.forEach(([sl, , st]) => { if (sl === l) for (const a of st) { const g = q.qg[a], e = G.get(g) || G.set(g, new Set()).get(g); e.add(l); } }); }
     return { lignes: q.lignes, traces: F, gares: [...G].map(([g, s]) => ({ g, nom: q.gares[g][0], ll: [q.gares[g][1], q.gares[g][2]], l: [...s] })), du: q.du, au: q.au };
+  }
+  /** Les rails d'Île-de-France autour d'un endroit, là où ils sont à l'air libre : [mode, points]. Une voie que plusieurs lignes partagent n'est rendue qu'une fois. */
+  async function railsF({ cadre }) {
+    const q = await paquet('fer'), O = [], vus = new Set(), x0 = X(cadre[0]), y0 = Y(cadre[1]), x1 = X(cadre[2]), y1 = Y(cadre[3]), cle = (x, y) => (Math.round(x / 1.5) + 1e6) * 4e6 + Math.round(y / 1.5) + 1e6;
+    for (const L of q.lignes) {
+      const T = TR.get(L.id) && TR.get(L.id).pret; if (!T || !T.exact) continue; const D_ = new Set(); for (const k of Object.keys(T.k)) for (const h of T.k[k]) D_.add(h);
+      for (const h of D_) {
+        const p = T.h[h]; if (p.n < 2) continue; if (!p.bb) { const b = [1e9, 1e9, -1e9, -1e9]; for (let i = 0; i < p.n; i++) { b[0] = Math.min(b[0], p.x[i]); b[1] = Math.min(b[1], p.y[i]); b[2] = Math.max(b[2], p.x[i]); b[3] = Math.max(b[3], p.y[i]); } p.bb = b; } if (p.bb[0] > x1 || p.bb[2] < x0 || p.bb[1] > y1 || p.bb[3] < y0) continue;
+        const B = T.b[h] || [], tot = p.c[p.n - 1], sous = (c) => { for (let i = 0; i < B.length; i += 2) if (c > B[i] && c < B[i + 1]) return true; return false; }; let c0 = -1; const ajout = [], fin = (c) => { if (c0 >= 0 && c - c0 > 3) O.push([L.mode, bout(p, c0, c)]); c0 = -1; };
+        for (let c = 0; ; c = Math.min(tot, c + 5)) { const z = ici(p, c); let ok = z[0] >= x0 && z[0] <= x1 && z[1] >= y0 && z[1] <= y1 && !sous(c); if (ok) for (let u = -1; u < 2 && ok; u++) for (let v = -1; v < 2; v++) if (vus.has(cle(z[0] + u * 1.5, z[1] + v * 1.5))) { ok = false; break; } if (ok) { if (c0 < 0) c0 = Math.max(0, c - 5); ajout.push(cle(z[0], z[1])); } else fin(c); if (c >= tot) break; }
+        fin(tot); for (const k of ajout) vus.add(k);
+      }
+    }
+    return O;
   }
   // ---------- recherche d'une station ----------
   const plat = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   let INDEX = null;
-  async function index() { if (INDEX) return INDEX; const q = await paquet('fer'), L = q.gares.map(() => new Set()); q.suites.forEach(([l, , st]) => { for (const a of st) L[q.qg[a]].add(l); }); return (INDEX = q.gares.map(([nom, lo, la, id], g) => ({ g, id, nom, ll: [lo, la], c: plat(nom), l: [...L[g]].filter((l) => q.lignes[l].court !== 'TER').map((l) => q.lignes[l]) })).filter((x) => x.l.length)); }
+  async function index() {
+    if (INDEX) return INDEX; const q = await paquet('fer'), L = q.gares.map(() => new Set()); q.suites.forEach(([l, , st]) => { for (const a of st) L[q.qg[a]].add(l); }); const I = q.gares.map(([nom, lo, la, id], g) => ({ g, id, nom, ll: [lo, la], c: plat(nom), l: [...L[g]].filter((l) => q.lignes[l].court !== 'TER').map((l) => q.lignes[l]) })).filter((x) => x.l.length);
+    let nat = null; try { nat = await paquet('nat'); } catch (_) {} if (nat) { const S = nat.gares.map(() => new Map()); nat.suites.forEach(([l, , st]) => { const x = nat.lignes[l]; for (const a of st) S[nat.qg[a]].set(x.genre, x); }); nat.gares.forEach(([nom, lo, la, id], i) => { const G = [...S[i].values()], v = I.filter((x) => x.g < NAT && hyp(X(x.ll[0]) - X(lo), Y(x.ll[1]) - Y(la)) < 420); if (v.length) { const b = v.sort((a, b) => b.l.length - a.l.length)[0]; b.c += ' ' + plat(nom); for (const l of G) if (!b.l.some((z) => z.genre === l.genre)) b.l.push(l); } else I.push({ g: NAT + i, id, nom, ll: [lo, la], c: plat(nom), l: G }); }); }
+    return (INDEX = I);
+  }
   /** Stations dont le nom correspond, les plus importantes d'abord ; `pres` : d'abord celles d'à côté. */
-  async function cherche({ q, pres, n = 8 }) { const I = await index(), c = plat(q || ''), mots = c.split(' ').filter(Boolean), d = (x) => (pres ? hyp(X(x.ll[0]) - X(pres[0]), Y(x.ll[1]) - Y(pres[1])) : 0); if (!mots.length) return pres ? I.map((x) => ({ ...x, d: d(x) })).sort((a, b) => a.d - b.d).slice(0, n) : []; return I.map((x) => ({ x, s: x.c === c ? 100 : x.c.startsWith(c) ? 60 : mots.every((m) => x.c.split(' ').some((w) => w.startsWith(m))) ? 40 : mots.every((m) => x.c.includes(m)) ? 12 : 0 })).filter((r) => r.s).sort((a, b) => b.s + b.x.l.length * 2 - a.s - a.x.l.length * 2).slice(0, n).map((r) => ({ ...r.x, d: d(r.x) })); }
+  async function cherche({ q, pres, n = 8 }) { const I = await index(), c = plat(q || ''), mots = c.split(' ').filter(Boolean), d = (x) => (pres ? hyp(X(x.ll[0]) - X(pres[0]), Y(x.ll[1]) - Y(pres[1])) : 0); if (!mots.length) return pres ? I.map((x) => ({ ...x, d: d(x) })).sort((a, b) => a.d - b.d).slice(0, n) : []; return I.map((x) => ({ x, s: x.c === c || plat(x.nom) === c ? 100 : x.c.startsWith(c) ? 60 : mots.every((m) => x.c.split(' ').some((w) => w.startsWith(m))) ? 40 : mots.every((m) => x.c.includes(m)) ? 12 : 0 })).filter((r) => r.s).sort((a, b) => b.s + b.x.l.length * 2 - a.s - a.x.l.length * 2).slice(0, n).map((r) => ({ ...r.x, d: d(r.x) })); }
   /** La station (ou les deux stations accolées) à cet endroit. */
   async function gareA({ ll, r = 140 }) { const I = await index(); return I.map((x) => ({ ...x, d: hyp(X(x.ll[0]) - X(ll[0]), Y(x.ll[1]) - Y(ll[1])) })).filter((x) => x.d < r).sort((a, b) => a.d - b.d).slice(0, 3); }
-  return { ouvre(base, f) { BASE = base; lire = f || (async (n) => { const u = BASE + n + (n.includes('/') ? '?v=1' : ''); let r; try { const c = await caches.open('shapshap-reseau-v1'); r = n.startsWith('jours/') || !n.includes('/') ? null : await c.match(u); if (!r) { try { r = await fetch(u); if (r.ok) c.put(u, r.clone()).catch(() => {}); } catch (e) { r = await c.match(u); if (!r) throw e; } } } catch (_) { r = await fetch(u); } if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); }); }, paquet, jour, profilT: (q, m) => profil(q, m).A, recale, zones, oublieTR, trains, bus, lignesBus, passages, course, departs, arrets, plan, dessin, cherche, gareA, compte, lignes, etat: () => ({ fer: !!P.fer_, bus: !!P.bus_ }) };
+  // Un fichier du réseau. Les tracés ne changent pas : gardés sur le téléphone ; horaires et jours : la version en ligne d'abord, celle du téléphone sinon.
+  async function fichier(n) {
+    const fixe = n.includes('traces/') || n.includes('chemins/') || n.includes('voies.bin'), u = BASE + n + (fixe ? '?v=1' : ''); let r;
+    try { const c = await caches.open('shapshap-reseau-v1'); r = fixe ? await c.match(u) : null; if (!r) { try { r = await fetch(u); if (r.ok) c.put(u, r.clone()).catch(() => {}); } catch (e) { r = await c.match(u); if (!r) throw e; } } } catch (_) { r = await fetch(u); }
+    if (!r.ok) throw new Error(n + ' ' + r.status); return r;
+  }
+  let binaire = async (n) => { const b = await (await fichier(n)).arrayBuffer(), u = new Uint8Array(b, 0, 2); return u[0] === 0x1f && u[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b; };
+  return { ouvre(base, f, g) { BASE = base; lire = f || ((n) => fichier(n).then((r) => r.json())); if (g) binaire = g; }, paquet, jour, profilT: (q, m) => profil(q, m).A, recale, zones, oublieTR, trains, pointsN, grands, retards, bilanN, dessinN, railsN, railsF, departsN, bus, lignesBus, passages, course, departs, arrets, plan, dessin, cherche, gareA, compte, lignes, etat: () => ({ fer: !!P.fer_, bus: !!P.bus_ }) };
 })();
 if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof process === 'undefined') self.onmessage = async (e) => { const { id, f, a } = e.data; if (f === 'ouvre') { RESEAU.ouvre(a); return; } try { self.postMessage({ id, r: await RESEAU[f](a) }); } catch (err) { self.postMessage({ id, err: String((err && err.stack) || err) }); } };
 if (typeof module !== 'undefined') module.exports = RESEAU;
@@ -1956,10 +2112,10 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
     }
     VUS.sort((a, b) => a.t - b.t || a.loin - b.loin); NV = VUS.length;
   }
-  function ombresVehicules() {
+  function ombresVehicules(k = 1) {
     const N = NV + LG.length; if (!N) return; const D = new Float32Array(N * 16); VUS.forEach((v, i) => D.set([v.lx, v.ly, v.fx, v.fy, ...v.type.ombre.slice(0, 6), v.type.ombre[6] || 0, v.rail && v.alt > 0.6 ? 0.0001 : v.so * v.f0], i * 16));
     LG.forEach((v, i) => D.set([v.lx, v.ly, v.fx, v.fy, -0.13, 0.13, 0.17, 1.65 * v.p.taille, 0, 0, 0, v.p.so * v.f, v.h], (NV + i) * 16));
-    gl.useProgram(pomb); gl.uniformMatrix4fv(Uo.u_m, false, MV); gl.uniform2f(Uo.u_s, -0.30, 0.42 + 0.16); gl.uniform1f(Uo.u_ombre, lum.ombre * (lum.nuit > 0.5 ? 0.2 : 1.25)); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    gl.useProgram(pomb); gl.uniformMatrix4fv(Uo.u_m, false, MV); gl.uniform2f(Uo.u_s, -0.30, 0.42 + 0.16); gl.uniform1f(Uo.u_ombre, k * lum.ombre * (lum.nuit > 0.5 ? 0.2 : 1.25)); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     gl.bindVertexArray(vomb); gl.bindBuffer(gl.ARRAY_BUFFER, bomb); gl.bufferData(gl.ARRAY_BUFFER, D, gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, N); gl.bindVertexArray(null);
   }
   // Lueurs face à la caméra : [x, y, z, rayon, rouge, vert, bleu, force] bout à bout.
@@ -2273,15 +2429,18 @@ void main() { float y = 1. - v_q.y * v_q.y, a = u_a * pow(1. - v_q.x, 1.5) * y *
     if (pretR && tex) { chargeRames(pretR); pretR = null; }
     if (pretG && tex) { chargeGens(pretG); pretG = null; }
     if (pretM && tex) { chargeMonuments(pretM); pretM = null; }
-    { const z = map.getZoom(), la = map.getCenter().lat; if (actif && tex && T.size) { prepareVehicules(m, z, position(), (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((la * Math.PI) / 180))); ajouteRames(z, position()); } else { VUS = []; NV = 0; } if (actif && z > ZG) prepareGens(m, z, position()); else LG = []; if ((ouvertes.length || LG.length) && !NV) { const c = map.getCenter(); MV.set(matrice(m, c.lng, c.lat)); } }
+    { const z = map.getZoom(), la = map.getCenter().lat; if (actif && tex && T.size) { prepareVehicules(m, z, position(), (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((la * Math.PI) / 180))); ajouteRames(z, position()); } else { VUS = []; NV = 0; if (FRANCE && actif && tex && railVus && RV.length && z >= ZV) { const c = map.getCenter(); MV.set(matrice(m, c.lng, c.lat)); ajouteRames(z, position()); } } if (actif && z > ZG) prepareGens(m, z, position()); else LG = []; if ((ouvertes.length || LG.length) && !NV) { const c = map.getCenter(); MV.set(matrice(m, c.lng, c.lat)); } }
     dessineNappes(m);
-    if (!tex) { if (pret) { charge(pret); pret = false; map.triggerRepaint(); } return; }
+    // hors de la ville en volume (banlieue, province), les trains sont là quand même : leur ombre, leur caisse, leurs phares
+    const rameSeules = (z) => { if (!NV || !FRANCE || !actif) return; const cam = position(), H = map.getCanvas().clientHeight || 800, c0 = map.getCenter(), pxm = (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((c0.lat * Math.PI) / 180)); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); ombresVehicules(0.5); gl.disable(gl.BLEND); gl.depthMask(true); dessineVehicules(cam, pxm / H, 0.5 / Math.tan((36.87 * Math.PI) / 360)); gl.bindVertexArray(null); };
+    const sousSeul = () => { if (fondK > 0.01 && FRANCE) SOUS.dessus(); };   // là où la ville n'est pas dessinée, le métro l'est quand même
+    if (!tex) { if (pret) { charge(pret); pret = false; map.triggerRepaint(); } sousSeul(); return; }
     if (attente.length) { attente.sort((a, b) => (voulus.get(a.cle)?.d ?? 1e9) - (voulus.get(b.cle)?.d ?? 1e9)); pose(attente.shift()); maj(true); if (attente.length) map.triggerRepaint(); }
-    DM = Array.from(m); const z = map.getZoom(), tm = dessineMonuments(m, z); if (!actif || z < Z0 || !T.size) { const ta = dessineAjoure(z); dessineFaisceau(m, z); mesure = mesure && { ...mesure, triangles: Math.round(tm + ta), monuments: nmon }; return; }
+    DM = Array.from(m); const z = map.getZoom(), tm = dessineMonuments(m, z); if (!actif || z < Z0 || !T.size) { const ta = dessineAjoure(z); dessineFaisceau(m, z); mesure = mesure && { ...mesure, triangles: Math.round(tm + ta), monuments: nmon }; rameSeules(z); sousSeul(); return; }
     const cam = position(), now = performance.now(), entree = Math.min(1, (z - Z0) / 0.7), H = map.getCanvas().clientHeight || 800, c0 = map.getCenter(), pxm = (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((c0.lat * Math.PI) / 180));
     const qual = q(), loin = LOIN[qual], portee = [loin * 0.72, loin], L = []; let anime = false, tri = 0; const detail = [0, 0, 0, 0, 0];
     for (const v of visibles(m, cam, portee[1])) { if (v.age < 1) anime = true; L.push(v); }
-    L.sort((a, b) => a.d - b.d); if (!L.length) return;
+    L.sort((a, b) => a.d - b.d); if (!L.length) { sousSeul(); return; }
     const fk = fondK * fondK * (3 - 2 * fondK), pousse = entree * entree * (3 - 2 * entree) * (1 - 0.94 * fk), n = lum.nuit, ouv = pxm / H, d0 = 0.5 / Math.tan((36.87 * Math.PI) / 360);
     // sol : ombres et lueurs
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE); gl.frontFace(gl.CCW); gl.disable(gl.STENCIL_TEST);
@@ -2364,39 +2523,50 @@ uniform mat4 u_m; uniform vec4 u_teintes[64]; out highp vec2 v_uv; out highp vec
 void main() { vec3 p = a_p * .01; int w = int(a_w); v_k = w & 15; v_l = (w >> 4) & 63; v_d = float(w >> 10) * .5; v_uv = a_uv * .01; v_w = p; v_n = a_n; v_t = u_teintes[v_l]; gl_Position = u_m * vec4(p, 1.); }`;
     const FS_ = `#version 300 es
 precision highp float; precision highp int; in highp vec2 v_uv; in highp vec3 v_w; in float v_d; flat in int v_k, v_l; flat in vec2 v_n; flat in vec4 v_t;
-uniform vec4 u_fen[16]; uniform vec2 u_fl[16]; uniform int u_nf; uniform float u_tun, u_h, u_plan; uniform vec3 u_cam; uniform vec2 u_loin; out vec4 o;
+uniform vec4 u_fen[16]; uniform vec2 u_fl[16]; uniform int u_nf; uniform float u_tun, u_h, u_plan; uniform vec3 u_cam; uniform vec2 u_loin, u_oeil; out vec4 o;
 float hz(vec2 p) { p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float trait(float x, float e) { float w = fwidth(x) + 1e-4; return clamp((e - abs(x)) / w + .5, 0., 1.) * min(1., 2. * e / w); }
 float plein(float a, float b, float x) { float w = fwidth(x) + 1e-4; return clamp((x - a) / w + .5, 0., 1.) * clamp((b - x) / w + .5, 0., 1.); }
+vec3 carreaux(vec2 u, float px) { vec2 g = vec2(u.x + .075 * mod(floor(u.y / .075), 2.), u.y) / vec2(.15, .075); float jt = max(trait(fract(g.x) - .5 - .5 * sign(fract(g.x) - .5), .05), trait(fract(g.y) - .5 - .5 * sign(fract(g.y) - .5), .09)) * (1. - smoothstep(.02, .055, px)); return vec3(.80, .79, .755) * (1. - .30 * jt) * (.96 + .04 * hz(floor(g))); }
 void main() {
-  bool hall = v_k == 3 || v_k == 4 || v_k == 5 || v_k == 7 || v_k == 8; float rail = v_t.w > 1.5 ? 1. : 0., pneu = v_t.w > .5 && v_t.w < 1.5 ? 1. : 0.;
-  float a = hall ? 1. : 1. - smoothstep(6., 20., v_d), feu = 0.;
+  bool hall = v_k == 3 || v_k == 4 || v_k == 5 || v_k == 7 || v_k == 8 || v_k >= 10; float rail = v_t.w > 1.5 ? 1. : 0., pneu = v_t.w > .5 && v_t.w < 1.5 ? 1. : 0.;
+  float a = hall ? 1. : 1. - smoothstep(6., 20., v_d), feu = 0.; if (v_k == 9 && dot(v_n, u_oeil - v_w.xy) < (v_uv.y > 4. ? 127. * 1.75 * (u_cam.z - v_w.z) : 0.)) discard;   // la tranche d'un mur ne se voit que si l'on voit le mur (celle d'une voûte, que si l'on passe dessous)
   for (int i = 0; i < u_nf; i++) if (int(u_fl[i].x) == v_l || (rail > .5 && u_fl[i].y > .5)) { vec2 A = u_fen[i].xy, b = u_fen[i].zw - A, q = v_w.xy - A; float d = length(q - b * clamp(dot(q, b) / max(dot(b, b), .01), 0., 1.)); a = max(a, 1. - smoothstep(9., 26., d)); feu = max(feu, exp(-d * .16)); }
   a = max(a, u_tun) * u_h * (1. - smoothstep(u_loin.x, u_loin.y, distance(v_w.xy, u_cam.xy))); if (a < .02) discard;
-  float st = hall ? 1. : 1. - smoothstep(0., 7., v_d), px = max(fwidth(v_uv.x), fwidth(v_uv.y)), fin = 1. - smoothstep(.10, .32, px); vec3 c, e = vec3(0.); vec2 u = v_uv; float top = rail > .5 ? (v_k == 3 ? 6.6 : 5.7) : (v_k == 3 ? 5.1 : 4.4);
-  float li = mix(mix(.34 + .30 * feu, .95, u_plan), 1., st);   // le tunnel est sombre, la station est éclairée, et la rame éclaire en passant
-  if (v_k == 0) { float n = hz(floor(v_w.xy * 7.)); c = mix(vec3(.060, .057, .054), vec3(.13, .125, .118), n * fin + .5 * (1. - fin)); }
+  float st = hall ? 1. : 1. - smoothstep(0., 7., v_d), px = v_k == 0 || v_k == 4 ? max(fwidth(v_w.x), fwidth(v_w.y)) : max(fwidth(v_uv.x), fwidth(v_uv.y)), fin = 1. - smoothstep(.10, .32, px); vec3 c, e = vec3(0.); vec2 u = v_uv; float top = v_k == 3 ? (rail > .5 ? 7.34 : 5.65) : 2.6;
+  float li = mix(mix(.52 + .34 * feu, .95, u_plan), 1., st);   // le tunnel est dans la pénombre, la station est éclairée, et la rame éclaire en passant
+  if (v_k == 0) { float n = hz(floor(v_w.xy * 7.)), g = hz(floor(v_w.xy * 2.3)); c = mix(vec3(.088, .087, .088), vec3(.185, .182, .178), n * fin + .5 * (1. - fin)) * (.9 + .2 * g * fin); }
   else if (v_k == 1) {   // la voie : traverses, rails, et les pistes des métros sur pneus
-    float n = hz(floor(u * 8.)); c = mix(vec3(.058, .055, .052), vec3(.12, .115, .108), n * fin + .5 * (1. - fin)); float tv = trait(fract(u.y / .65) * .65 - .32, .13) * step(abs(u.x), 1.22) * (1. - smoothstep(.16, .5, px)); c = mix(c, mix(vec3(.17, .145, .115), vec3(.20, .20, .19), pneu), tv * .85);
-    if (pneu > .5) c = mix(c, vec3(.30, .30, .29), trait(abs(u.x) - .99, .15)); c = mix(c, vec3(.62, .61, .58), trait(abs(u.x) - .7175, max(.055, px * .55)));
-    c = mix(c, vec3(.42, .33, .20), trait(u.x - 1.22, .05) * (1. - rail) * (1. - pneu) + trait(abs(u.x) - 1.28, .05) * pneu);
+    float n = hz(floor(u * 8.)); c = mix(vec3(.082, .080, .079), vec3(.165, .160, .154), n * fin + .5 * (1. - fin)); float tv = trait(fract(u.y / .65) * .65 - .32, .13) * step(abs(u.x), 1.22) * (1. - smoothstep(.16, .5, px)); c = mix(c, mix(vec3(.225, .200, .170), vec3(.24, .24, .23), pneu), tv * .85); c *= 1. - .35 * smoothstep(1.25, 1.45, abs(u.x)) * (1. - st);
+    if (pneu > .5) c = mix(c, vec3(.33, .33, .32), trait(abs(u.x) - .99, .15)); c = mix(c, vec3(.045), trait(abs(u.x) - .7175, max(.085, px * .6)) * .55); c = mix(c, vec3(.70, .70, .68), trait(abs(u.x) - .7175, max(.042, px * .5)));
+    c = mix(c, vec3(.47, .38, .24), trait(u.x - 1.22, .05) * (1. - rail) * (1. - pneu) + trait(abs(u.x) - 1.28, .05) * pneu);
   } else if (v_k == 2) {   // mur du tunnel : béton, joints, câbles et lampes
-    float n = hz(floor(u * vec2(2., 3.))); c = mix(vec3(.20, .195, .185), vec3(.25, .245, .235), n * fin + .5 * (1. - fin)); c *= mix(.62, 1., smoothstep(-.2, 1.6, u.y)); c *= 1. - .22 * trait(fract(u.x / 5.) * 5. - 2.5, .05) * fin;
-    c = mix(c, vec3(.045), (trait(u.y - 2.55, .035) + trait(u.y - 2.72, .035) + trait(u.y - 2.89, .03)) * .8); vec2 q = vec2(fract(u.x / 15.) * 15. - 7.5, u.y - 3.4); e += vec3(1., .86, .62) * (exp(-dot(q, q) * .22) * .20 + plein(-.32, .32, q.x) * trait(q.y, .055) * 1.2);
-  } else if (v_k == 3) {   // mur de station : carreaux de faïence, affiches, sièges, bandeau
-    vec2 g = vec2(u.x + .075 * mod(floor(u.y / .075), 2.), u.y) / vec2(.15, .075); float jt = max(trait(fract(g.x) - .5 - .5 * sign(fract(g.x) - .5), .05), trait(fract(g.y) - .5 - .5 * sign(fract(g.y) - .5), .09)) * (1. - smoothstep(.02, .055, px)); c = vec3(.80, .79, .75) * (1. - .30 * jt) * (.96 + .04 * hz(floor(g))); c = mix(c, vec3(.17, .17, .18), step(u.y, 1.) ); c = mix(c, v_t.rgb * .55 + .10, plein(1., 1.32, u.y));
+    float n = hz(floor(u * vec2(2., 3.))); c = mix(vec3(.265, .265, .262), vec3(.325, .323, .318), n * fin + .5 * (1. - fin)); c *= mix(.55, 1., smoothstep(-.2, 1.3, u.y)); c *= 1. - .22 * trait(fract(u.x / 5.) * 5. - 2.5, .05) * fin;
+    c = mix(c, vec3(.05), (trait(u.y - 1.62, .035) + trait(u.y - 1.76, .035) + trait(u.y - 1.90, .03)) * .85); vec2 q = vec2(fract(u.x / 15.) * 15. - 7.5, u.y - 2.2); e += vec3(1., .90, .72) * (exp(-dot(q, q) * vec2(.16, .5).x) * .13 + plein(-.32, .32, q.x) * trait(q.y, .05) * 1.2) * (1. - u_plan);
+  } else if (v_k == 3) {   // mur de station : carreaux de faïence, affiches, sièges, bandeau ; il se courbe en voûte
+    c = carreaux(u, px); c = mix(c, vec3(.17, .17, .18), step(u.y, 1.) ); c = mix(c, v_t.rgb * .55 + .10, plein(1., 1.32, u.y));
     float cel = floor(u.x / 6.), x = u.x - cel * 6., r = hz(vec2(cel, float(v_l) + 3.)); float r2 = fract(r * 7.13); vec3 f1 = r < .2 ? vec3(.55, .05, .06) : r < .4 ? vec3(.03, .10, .30) : r < .55 ? vec3(.70, .62, .48) : r < .7 ? vec3(.05, .20, .14) : r < .85 ? vec3(.62, .30, .05) : vec3(.05, .05, .06), f2 = r2 < .3 ? vec3(.78, .74, .66) : r2 < .5 ? vec3(.80, .55, .12) : r2 < .75 ? vec3(.16, .34, .52) : vec3(.62, .60, .58);
     float cad = plein(.7, 4.3, x) * plein(1.95, 3.95, u.y), aff = plein(.82, 4.18, x) * plein(2.07, 3.83, u.y); float ph = r2 * 1.6 + 1.1; vec3 im = mix(f1, f1 * .55, smoothstep(2., 3.9, u.y)); im = mix(im, f2, smoothstep(.95, .8, length((vec2(x, u.y) - vec2(ph + .6, 2.75)) * vec2(.95, 1.25)))); im = mix(im, vec3(.90), plein(ph < 1.9 ? 2.6 : 1., ph < 1.9 ? 3.95 : 2.2, x) * (trait(u.y - 3.45, .10) + .8 * trait(u.y - 3.15, .04)) + plein(1., 3.9, x) * trait(u.y - 2.2, .05) * .7); c = mix(c, vec3(.32, .30, .27), cad); c = mix(c, im * .8, aff);
-    float sg = plein(1.42, 1.84, u.y) * plein(4.55, 5.85, x) * trait(fract((x - 4.55) / .65) - .5, .37); c = mix(c, mix(vec3(.85, .30, .10), v_t.rgb, .55) * .85, sg); c = mix(c, vec3(.93, .92, .88), plein(4.2, 4.42, u.y)); e += c * .12;
-  } else if (v_k == 4) { float n = hz(floor(v_w.xy * 5.)); c = mix(vec3(.19, .188, .184), vec3(.235, .232, .226), n * fin + .5 * (1. - fin)); vec2 g = abs(fract(v_w.xy / 1.2) - .5); c *= 1. - .16 * step(.492, max(g.x, g.y)) * fin; }
-  else if (v_k == 5) c = mix(vec3(.10), vec3(.34, .33, .31), smoothstep(.75, 1.2, u.y));
-  else if (v_k == 6) {   // la tranche : le terrain coupé, souligné à la couleur de la ligne
-    float n = hz(floor(u * vec2(3., 6.))); c = mix(vec3(.105, .092, .078), vec3(.15, .132, .112), n * fin + .5 * (1. - fin)); float bord = u.y > .8 ? 1.75 : .53; c = mix(c, vec3(.42, .41, .39), plein(bord - .34, bord - .20, u.y)); c = mix(c, v_t.rgb, step(bord - .20, u.y)); e += v_t.rgb * step(bord - .20, u.y) * .55; li = max(li, .8);
-  } else if (v_k == 7) { c = vec3(.74, .73, .69); vec2 g = fract(vec2(u.x, u.y - .30) / .08) - .5; c = mix(c, vec3(.80, .74, .52), step(.30, u.y)); c *= 1. - .25 * (1. - smoothstep(.16, .30, length(g))) * step(.30, u.y) * fin; c *= 1. - .3 * trait(fract(u.x) - .5, .012) * fin; }
+    float tube = plein(4.62, 4.74, u.y); c = mix(c, vec3(.97, .96, .92), tube); e += vec3(.9, .88, .80) * tube * .35 + c * .12; c *= .70 + .30 * smoothstep(.2, 1.6, u.y); c *= 1. - .20 * smoothstep(3.3, top, u.y);
+  } else if (v_k == 10) {   // mur de bout : le tunnel s'ouvre dessous, en arc
+    float m = v_d * .5, x = u.x * .1 * m, larg = m - .12, h = min(2.45, larg * .92), k = clamp(x / larg, -1., 1.), arc = 1.75 + h * sqrt(1. - k * k), d = u.y - arc; if (d < 0. && abs(x) < larg) discard; c = carreaux(vec2(x, u.y), max(fwidth(x), fwidth(u.y))); c = mix(c, v_t.rgb * .6 + .22, trait(d - .17, .17) * step(abs(x), larg)); c = mix(c, vec3(.17, .17, .18), step(u.y, 1.) * step(larg, abs(x))); e += c * .10;
+  }
+  else if (v_k == 4) { float n = hz(floor(v_w.xy * 5.)), g2 = hz(floor(v_w.xy * 1.3)); c = mix(vec3(.225, .224, .222), vec3(.275, .273, .268), n * fin + .5 * (1. - fin)) * (.95 + .1 * g2 * fin); vec2 g = abs(fract(v_w.xy / 1.2) - .5); c *= 1. - .13 * step(.492, max(g.x, g.y)) * fin; }
+  else if (v_k == 5) { c = mix(vec3(.075), vec3(.40, .39, .37), smoothstep(.70, 1.16, u.y)); }
+  else if (v_k == 6) {   // le bord du dallage, vu de dehors : béton, et un filet à la couleur de la ligne
+    float n = hz(floor(u * vec2(3., 6.))), bord = u.x > 90. ? 1.62 : .40; c = mix(vec3(.115, .118, .125), vec3(.150, .152, .158), n * fin + .5 * (1. - fin)) * mix(.55, 1., smoothstep(0., bord, u.y)); c = mix(c, vec3(.50, .50, .49), plein(bord - .26, bord - .07, u.y)); float f = step(bord - .06, u.y) * step(90., u.x); c = mix(c, v_t.rgb, f); e += v_t.rgb * f * .5; li = max(li, .8);
+  } else if (v_k == 7) { c = vec3(.78, .77, .74); vec2 g = fract(vec2(u.x, u.y - .30) / .08) - .5; c = mix(c, vec3(.84, .80, .66), step(.30, u.y)); c *= 1. - .25 * (1. - smoothstep(.16, .30, length(g))) * step(.30, u.y) * fin; c *= 1. - .3 * trait(fract(u.x) - .5, .012) * fin; }
+  else if (v_k == 9) { c = mix(vec3(.46, .465, .47), vec3(.80, .795, .78), st); c = mix(c, v_t.rgb, u_plan * .9); e += c * mix(.05, .22, max(u_plan, st)); li = max(li, .9); }   // la tranche des murs
+  else if (v_k == 11) {   // ce qui meuble les quais
+    if (u.x < 90.) { float id = floor(u.x / 10. + .01), x = fract((u.x - id * 10.) / .5) - .5, y = u.y > .59 ? (u.y - .6) / .48 : u.y / .54, rx = max(0., abs(x) - .26) / .17, ry = max(0., abs(y - .5) - .30) / .19; if (rx * rx + ry * ry > 1.) discard; c = id < .5 ? vec3(.86, .30, .07) : id < 1.5 ? vec3(.12, .34, .60) : id < 2.5 ? vec3(.88, .62, .08) : id < 3.5 ? vec3(.10, .42, .27) : id < 4.5 ? vec3(.80, .79, .76) : vec3(.62, .09, .10); c *= .72 + .34 * smoothstep(.5, .0, abs(x)) - (u.y < .59 ? .10 * smoothstep(.45, .1, abs(y - .45)) : 0.); e += c * .08; }   // sièges coques
+    else if (u.x < 190.) { float f = floor((u.x - 100.) / 2. + .001), x = u.x - 100. - f * 2.; c = f > 3.5 ? vec3(.16) : vec3(.085, .09, .10); if (f > 1.5 && f < 2.5) { float vit = plein(.09, .68, x) * plein(.52, 1.70, u.y); vec2 g = vec2(floor(x / .098), floor(u.y / .20)); float r = hz(g + 3.); vec3 pr = r < .25 ? vec3(.80, .10, .08) : r < .45 ? vec3(.90, .66, .10) : r < .65 ? vec3(.10, .36, .70) : r < .82 ? vec3(.12, .50, .22) : vec3(.85); vec2 q = vec2(fract(x / .098) - .5, fract(u.y / .20) - .42); vec3 int_ = mix(vec3(.55, .56, .58), pr, step(abs(q.x), .36) * step(abs(q.y), .34)); c = mix(c, int_, vit); e += int_ * vit * .55; c = mix(c, vec3(.60, .05, .05), plein(.72, .90, x) * plein(1.2, 1.6, u.y)); } }   // distributeur
+    else { float f = floor((u.x - 200.) / 2. + .001); c = f > 3.5 ? vec3(.86, .85, .83) : vec3(.60, .595, .58) * (.72 + .28 * smoothstep(0., 1.4, u.y)); if (f < 3.5) { c = mix(c, v_t.rgb * .8 + .08, plein(1.55, 1.80, u.y)); c *= .80 + .20 * abs(v_n.y) / 127.; } else e += c * .2; }   // piliers, coupés à mi-hauteur
+  }
   else { float m = trait(fract(u.x / 1.45) - .5, .47); c = mix(vec3(.62, .64, .66), vec3(.36, .47, .52), m * plein(.28, 1.42, u.y)); e += vec3(.16, .20, .22) * m; }   // portes palières
   if (u_plan > .01 && v_k < 3) c = mix(c, (v_k == 1 ? c * 1.6 : vec3(.02)) + v_t.rgb * (v_k == 2 ? .62 : .46), u_plan * (v_k == 1 ? .55 : .72));   // vue d'ensemble : chaque tunnel prend la couleur de sa ligne
-  if (v_k == 2 || v_k == 3) { float b = step(top - .24, u.y); c = mix(c, v_t.rgb, b); e += v_t.rgb * b * .55; li = max(li, b * .9); float lum_ = v_k == 3 ? .62 + .38 * smoothstep(4.6, 2., u.y) : 1.; c *= lum_; c *= .86 + .14 * abs(v_n.x) / 127.; }
-  c = c * li * mix(vec3(1.), vec3(1., .965, .90), st) + e * mix(.6, 1., st); c *= mix(1., .74, smoothstep(9., 24., -v_w.z));
+  if (v_k == 2 || v_k == 3) { float b = v_k == 3 ? step(top - .26, u.y) : step(2.46, u.y); c = mix(c, v_t.rgb, b); e += v_t.rgb * b * .55; li = max(li, b * .9); }
+  if (v_k == 2 || v_k == 3 || v_k == 10) c *= .84 + .16 * abs(v_n.x) / 127.;
+  c = c * li * mix(vec3(.93, .97, 1.04), vec3(1., .975, .925), max(st, u_plan)) + e * mix(.7, 1., st); c *= mix(1., .80, smoothstep(9., 24., -v_w.z));
   o = vec4(pow(clamp(c, 0., 1.), vec3(1. / 2.2)) * a, a);
 }`;
     // La chaussée de verre : l'image du dessous, avec une ombre douce tout autour pour qu'on la sente en profondeur.
@@ -2440,8 +2610,8 @@ precision mediump float; in vec2 v_q; flat in vec2 v_t; out vec4 o; void main() 
     }
     // ---------- carreaux ----------
     async function prend(k) {
-      dem.add(k); try { const r = await cachedFetch(base_ + k + '.bin.gz?v=1'); if (!r.ok) throw new Error(String(r.status)); const b = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), [ns, ni, oc] = new Uint32Array(b, 0, 3), nv = ns * 14, di = 12 + nv + ((4 - (nv % 4)) % 4), v = { vao: gl.createVertexArray(), vb: gl.createBuffer(), ib: gl.createBuffer(), n: ni, t: oc === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT };
-        gl.bindVertexArray(v.vao); gl.bindBuffer(gl.ARRAY_BUFFER, v.vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(b, 12, nv), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, v.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(b, di), gl.STATIC_DRAW); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+      dem.add(k); try { const r = await cachedFetch(base_ + k + '.bin.gz?v=2'); if (!r.ok) throw new Error(String(r.status)); const b = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), [ns, ni, oc] = new Uint32Array(b, 0, 3), O = new Uint8Array(b, 12), S_ = new Int16Array(ns * 7), ouvre = (de, n, m, T) => { for (let c = 0; c < m; c++) for (let i = 0, a = 0, k = de + c * n, h = k + n * m; i < n; i++) { const z = O[k + i] | (O[h + i] << 8); a = (a + ((z >>> 1) ^ -(z & 1))) | 0; T[i * m + c] = a; } }; ouvre(0, ns, 7, S_); let X_; if (oc === 2) { X_ = new Uint16Array(ni); ouvre(ns * 14, ni, 1, X_); } else X_ = new Uint32Array(b.slice(12 + ns * 14)); const v = { vao: gl.createVertexArray(), vb: gl.createBuffer(), ib: gl.createBuffer(), n: ni, t: oc === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT };
+        gl.bindVertexArray(v.vao); gl.bindBuffer(gl.ARRAY_BUFFER, v.vb); gl.bufferData(gl.ARRAY_BUFFER, S_, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, v.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, X_, gl.STATIC_DRAW); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
         gl.vertexAttribPointer(0, 3, gl.SHORT, false, 14, 0); gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 14, 6); gl.vertexAttribPointer(2, 2, gl.SHORT, false, 14, 8); gl.vertexAttribPointer(3, 2, gl.BYTE, false, 14, 12); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null); GL.set(k, v); map.triggerRepaint();
       } catch (e) { console.log('[sous]', k, String(e)); GL.set(k, { n: 0 }); setTimeout(() => GL.delete(k), 20000); } dem.delete(k);
     }
@@ -2459,10 +2629,10 @@ precision mediump float; in vec2 v_q; flat in vec2 v_t; out vec4 o; void main() 
       if (!P.m) programmes(); toile(); const kx = KX(c.lat), cx = (cam.lng - c.lng) * kx, cy = (cam.lat - c.lat) * KY, H = map.getCanvas().clientHeight || 800, eloin = [430 + 620 * fd, 560 + 700 * fd];
       gl.bindFramebuffer(gl.FRAMEBUFFER, ms ? ms.f : fbo.f); gl.viewport(0, 0, taille[0], taille[1]); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.depthRange(0, 1); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       let tri = 0; const fen = S ? S.fen : []; ouvF = S && ouvK > 0.4 ? fen.concat(S.halls) : [];
-      gl.useProgram(P.m); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CW); gl.uniform4fv(W_.u_teintes, IX.teintes); gl.uniform1f(W_.u_tun, Math.max(force, fd)); gl.uniform1f(W_.u_h, 1); gl.uniform1f(W_.u_plan, fd); gl.uniform2fv(W_.u_loin, eloin);
+      gl.useProgram(P.m); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CW); gl.uniform4fv(W_.u_teintes, IX.teintes); gl.uniform1f(W_.u_tun, Math.max(force, fd)); gl.uniform1f(W_.u_h, 1); gl.uniform1f(W_.u_plan, fd * (1 - lisse(16.5, 17.5, z))); gl.uniform2fv(W_.u_loin, eloin);
       for (const t of T_) {
         const mm = matrice(m, t.lo, t.la); if (!visible(mm)) continue; const F = [], G = []; for (const w of fen) { const ax = (w[0] - t.lo) * t.kx, ay = (w[1] - t.la) * KY, bx = (w[2] - t.lo) * t.kx, by = (w[3] - t.la) * KY; if (Math.min(ax, bx) > 290 || Math.max(ax, bx) < -290 || Math.min(ay, by) > 290 || Math.max(ay, by) < -290) continue; F.push(ax, ay, bx, by); G.push(w[4], w[5]); if (G.length >= 32) break; }
-        gl.uniform1i(W_.u_nf, G.length / 2); if (G.length) { gl.uniform4fv(W_.u_fen, new Float32Array(F)); gl.uniform2fv(W_.u_fl, new Float32Array(G)); } gl.uniformMatrix4fv(W_.u_m, false, mm); gl.uniform3f(W_.u_cam, (c.lng - t.lo) * t.kx, (c.lat - t.la) * KY, cam.z); gl.bindVertexArray(t.v.vao); gl.drawElements(gl.TRIANGLES, t.v.n, t.v.t, 0); tri += t.v.n / 3;
+        gl.uniform1i(W_.u_nf, G.length / 2); if (G.length) { gl.uniform4fv(W_.u_fen, new Float32Array(F)); gl.uniform2fv(W_.u_fl, new Float32Array(G)); } gl.uniformMatrix4fv(W_.u_m, false, mm); gl.uniform3f(W_.u_cam, (c.lng - t.lo) * t.kx, (c.lat - t.la) * KY, cam.z); gl.uniform2f(W_.u_oeil, (cam.lng - t.lo) * t.kx, (cam.lat - t.la) * KY); gl.bindVertexArray(t.v.vao); gl.drawElements(gl.TRIANGLES, t.v.n, t.v.t, 0); tri += t.v.n / 3;
       }
       gl.disable(gl.CULL_FACE); gl.frontFace(gl.CCW); MV.set(matrice(m, c.lng, c.lat)); let nr = 0, ng = 0;
       if (S && S.plaques && S.plaques.length && z > 16.4) ECRITS.dessine(S.plaques.map((q) => ({ ...q, x: (q.lng - c.lng) * kx, y: (q.lat - c.lat) * KY })), MV, cx, cy);
@@ -2579,7 +2749,7 @@ const RAIL = (() => {
   const VOILE = ['interpolate', ['linear'], ['zoom'], 15.2, 1, 16.6, 0.5, 18, 0.28], BORD = ['interpolate', ['linear'], ['zoom'], 10, 0.4, 12, 0.85, 15.2, 0.85, 16.8, 0];
   function couches() {
     const sol = (c) => map.addLayer(c, map.getLayer('route-fait') ? 'route-fait' : undefined), Z = (...a) => ['interpolate', ['linear'], ['zoom'], ...a], vide = { type: 'FeatureCollection', features: [] };
-    for (const s of ['fr-lignes', 'fr-gares', 'fr-trains', 'fr-rames']) map.addSource(s, { type: 'geojson', data: vide, ...(s === 'fr-trains' || s === 'fr-rames' ? {} : { tolerance: 0.2 }) });
+    for (const s of ['fr-lignes', 'fr-gares', 'fr-trains', 'fr-rames', 'fr-quais']) map.addSource(s, { type: 'geojson', data: vide, ...(s === 'fr-lignes' || s === 'fr-gares' ? { tolerance: 0.2 } : {}) });
     const fin = ['match', ['get', 'm'], ['train'], 0.62, ['tram', 'cable', 'funiculaire'], 0.72, 1], larg = (k) => Z(9, ['*', k * 1.3, fin], 12, ['*', k * 2.6, fin], 15, ['*', k * 4.4, fin], 18, ['*', k * 7, fin]);
     sol({ id: 'fr-lignes-bord', type: 'line', source: 'fr-lignes', slot: 'middle', layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['get', 'o'] }, paint: { 'line-color': '#FFFFFF', 'line-opacity': BORD, 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.4, 12, 4.8, 15, 7.4, 18, 10], 'line-emissive-strength': 1 } });
     sol({ id: 'fr-lignes', type: 'line', source: 'fr-lignes', slot: 'middle', layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['get', 'o'] }, paint: { 'line-color': ['get', 'c'], 'line-opacity': VOILE, 'line-width': larg(1), 'line-emissive-strength': 1 } });
@@ -2587,13 +2757,54 @@ const RAIL = (() => {
     const reel = (m) => ['interpolate', ['exponential', 2], ['zoom'], 14, ['max', 5.2, m / mppAt(14)], 16.5, ['max', 5.6, m / mppAt(16.5)], 20, m / mppAt(20)], TV = (id, k, plus, col, o = 1) => map.addLayer({ id, type: 'line', source: 'fr-trains', slot: 'top', minzoom: 9.5, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': col, 'line-opacity': ['case', ['==', ['get', 'v'], 1], 0, o], 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 9.5, 2.2 * k + plus * 0.6, 12, 4.2 * k + plus, 14, 6 * k + plus, 17, 9 * k + plus, 20, 34 * k + plus], 'line-emissive-strength': 1 } });
     TV('fr-trains-ombre', 1, 5, 'rgba(10,20,36,0.18)'); TV('fr-trains-bord', 1, 2.6, '#FFFFFF'); TV('fr-trains', 1, 0, ['get', 'f']); map.addLayer({ id: 'fr-trains-toit', type: 'line', source: 'fr-trains', slot: 'top', minzoom: 13.4, layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-opacity': Z(13.4, 0, 14.2, ['case', ['==', ['get', 'v'], 1], 0, 0.75]), 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 13.4, 1.2, 17, 2.4, 20, 9], 'line-emissive-strength': 1 } });
     map.addLayer({ id: 'fr-rames', type: 'symbol', source: 'fr-rames', slot: 'top', minzoom: 16.2, layout: { 'icon-image': ['get', 'i'], 'icon-size': Z(16.2, 0.62, 18.5, 0.86), 'icon-anchor': 'bottom', 'icon-offset': [0, -16], 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-emissive-strength': 1, 'icon-opacity': Z(16.2, 0, 16.5, 1) } });
+    // au-dessus de chaque quai, les prochains passages (en vert : le temps réel)
+    map.addLayer({ id: 'fr-quais', type: 'symbol', source: 'fr-quais', slot: 'top', minzoom: 17.9, layout: { 'text-field': ['format', ['image', ['get', 'i']], {}, '  ', {}, ['get', 'm'], { 'font-scale': 1.12, 'text-color': ['case', ['==', ['get', 'v'], 1], '#7CF0A6', '#FFFFFF'] }, ['get', 's'], { 'font-scale': 0.86, 'text-color': '#D5DEEA' }, '\n', {}, ['get', 'd'], { 'font-scale': 0.8, 'text-color': '#FFFFFF' }], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': Z(17.9, 11, 20, 15), 'text-anchor': 'center', 'text-max-width': 14, 'text-line-height': 1.25, 'symbol-sort-key': ['get', 'o'], 'text-padding': 4 }, paint: { 'text-halo-color': 'rgba(10,20,36,0.94)', 'text-halo-width': 2.2, 'text-emissive-strength': 1, 'icon-emissive-strength': 1, 'text-opacity': Z(17.9, 0, 18.3, 1) } });
     const gros = ['>', ['get', 'n'], 1];
     map.addLayer({ id: 'fr-gares', type: 'circle', source: 'fr-gares', slot: 'top', minzoom: 10.6, maxzoom: 19.1, paint: { 'circle-radius': Z(10.6, ['case', gros, 2.2, 1.3], 13, ['case', gros, 4.6, 3.1], 16, ['case', gros, 7.5, 5.5]), 'circle-color': '#FFFFFF', 'circle-stroke-color': ['case', gros, '#1A2430', ['get', 'c']], 'circle-stroke-width': Z(10.6, 0.9, 13, 1.8, 16, 2.6), 'circle-emissive-strength': 1, 'circle-opacity': Z(10.6, 0, 11.2, 1), 'circle-stroke-opacity': Z(10.6, 0, 11.2, 1) } });
     const nom = ['format', ['get', 'nom'], {}, ...[0, 1, 2, 3, 4, 5, 6].flatMap((i) => [i ? ' ' : '\n', { 'font-scale': 0.5 }, ['image', ['coalesce', ['get', 'b' + i], '']], {}])], N = (id, filtre, z0, z1, champ) => map.addLayer({ id, type: 'symbol', source: 'fr-gares', slot: 'top', minzoom: z0, maxzoom: z1, filter: filtre, layout: { 'text-field': champ, 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': Z(12, 11, 16, 14.5), 'text-anchor': 'top', 'text-offset': [0, 0.75], 'text-max-width': 9, 'text-line-height': 1.35, 'symbol-sort-key': ['-', 20, ['get', 'n']], 'text-padding': 3, 'text-optional': true }, paint: { 'text-color': '#16202C', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6, 'text-emissive-strength': 1 } });
     N('fr-gares-nom', ['>', ['get', 'n'], 2], 11.6, 13.4, ['get', 'nom']); N('fr-gares-nom2', ['>', ['get', 'n'], 0], 13.4, 14.6, ['get', 'nom']); N('fr-gares-nom3', ['>', ['get', 'n'], 0], 14.6, 19.1, nom);
   }
+  // ---------- les grandes lignes de toute la France (scripts/france/nat-trains.py) ----------
+  let NL = 0, natPret = false, natT = -1e9, natOcc = false, railsCle = '';   // NL : rang de la première ligne nationale dans D.lignes
+  const metres = (m, mini = 0) => ['interpolate', ['exponential', 2], ['zoom'], 13, ['max', mini, m / mppAt(13)], 22, m / mppAt(22)];
+  async function grandesLignes() {
+    const N = await appel('dessinN', {}), vide = { type: 'FeatureCollection', features: [] }, dessous_ = map.getLayer('fr-lignes-bord') ? 'fr-lignes-bord' : undefined, Z = (...a) => ['interpolate', ['linear'], ['zoom'], ...a]; NL = D.lignes.length; D.lignes.push(...N.lignes);
+    for (const L of N.lignes) if (!map.hasImage('g-' + L.court)) map.addImage('g-' + L.court, pastille({ ...L, court: L.court === 'Intercités' ? 'IC' : L.court }), { pixelRatio: 3 });
+    for (const x of ['nat-lignes', 'nat-gares', 'nat-points', 'nat-rails']) map.addSource(x, { type: 'geojson', data: vide, ...(x === 'nat-lignes' ? { tolerance: 0.3 } : x === 'nat-rails' ? { tolerance: 0.05 } : {}) });
+    map.addLayer({ id: 'nat-lignes', type: 'line', source: 'nat-lignes', slot: 'middle', minzoom: 4, maxzoom: 15.4, layout: { 'line-join': 'round', 'line-cap': 'round', 'line-sort-key': ['get', 'g'] }, paint: { 'line-color': ['case', ['==', ['get', 'g'], 1], '#B4476A', '#8794A8'], 'line-width': Z(4, ['case', ['==', ['get', 'g'], 1], 1.3, 0.6], 8, ['case', ['==', ['get', 'g'], 1], 2.2, 1.3], 13, ['case', ['==', ['get', 'g'], 1], 3.4, 2.4]), 'line-opacity': Z(4, 0.7, 12, 0.75, 14.2, 0.6, 15.4, 0), 'line-emissive-strength': 0.9 } }, dessous_);
+    // les rails, là où le sol de la ville ne les dessine pas : ballast, traverses, deux files de rail
+    const R_ = (id, col, larg, plus = {}) => map.addLayer({ id, type: 'line', source: 'nat-rails', slot: 'middle', minzoom: 14.4, layout: { 'line-join': 'round', 'line-cap': 'butt' }, paint: { 'line-color': col, 'line-width': larg, 'line-opacity': Z(14.4, 0, 15.2, 1), ...plus } }, dessous_);
+    R_('nat-ballast', '#A29A8E', metres(3.9, 1.6), { 'line-opacity': ['match', ['get', 'm'], 'tram', 0.42, 1] }); R_('nat-traverses', '#7D756B', metres(2.5, 0.8), { 'line-dasharray': [0.1, 0.14], 'line-opacity': Z(16.4, 0, 17.4, ['match', ['get', 'm'], 'tram', 0, 0.9]) }); R_('nat-rail', '#4F5358', metres(0.11, 0.7), { 'line-gap-width': metres(1.435, 0.6), 'line-opacity': Z(15.6, 0, 16.6, 1) });
+    const gn = ['interpolate', ['linear'], ['get', 'n'], 4, 0, 400, 1], cercle = (k) => ['+', 1.6 * k, ['*', 2.6 * k, gn]];
+    map.addLayer({ id: 'nat-gares', type: 'circle', source: 'nat-gares', slot: 'top', minzoom: 5, maxzoom: 18.5, filter: ['>=', ['get', 'n'], ['step', ['zoom'], 420, 6.5, 200, 7.6, 90, 8.8, 30, 10, 0]], paint: { 'circle-radius': Z(5, cercle(0.8), 12, cercle(1.5), 16, cercle(2)), 'circle-color': '#FFFFFF', 'circle-stroke-color': '#1A2430', 'circle-stroke-width': Z(5, 1, 12, 1.8), 'circle-emissive-strength': 1 } });
+    map.addLayer({ id: 'nat-gares-nom', type: 'symbol', source: 'nat-gares', slot: 'top', minzoom: 7.4, maxzoom: 18.5, filter: ['>=', ['get', 'n'], ['step', ['zoom'], 420, 8.4, 200, 9.4, 70, 10.6, 20, 11.6, 0]], layout: { 'text-field': ['get', 'nom'], 'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'], 'text-size': Z(7, 10.5, 12, 12.5, 16, 14.5), 'text-anchor': 'top', 'text-offset': [0, 0.7], 'text-max-width': 8, 'symbol-sort-key': ['-', 0, ['get', 'n']], 'text-padding': 4, 'text-optional': true }, paint: { 'text-color': '#16202C', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6, 'text-emissive-strength': 1 } });
+    // de loin, chaque train est un point à la couleur de son service
+    map.addLayer({ id: 'nat-points', type: 'circle', source: 'nat-points', slot: 'top', minzoom: 3.5, maxzoom: 11.6, layout: { 'circle-sort-key': ['get', 'p'] }, paint: { 'circle-radius': Z(4, ['case', ['==', ['get', 'p'], 2], 2.6, 1.5], 7, ['case', ['==', ['get', 'p'], 2], 4.6, 3], 11, ['case', ['==', ['get', 'p'], 2], 7.5, 6]), 'circle-color': ['get', 'c'], 'circle-stroke-color': ['step', ['get', 'r'], '#FFFFFF', 5, '#FFB020', 15, '#FF3B30'], 'circle-stroke-width': Z(4, ['case', ['>=', ['get', 'r'], 5], 1.1, 0.5], 8, ['case', ['>=', ['get', 'r'], 5], 2.2, 1.3], 11, ['case', ['>=', ['get', 'r'], 5], 3.2, 2]), 'circle-emissive-strength': 1 } });
+    map.getSource('nat-lignes').setData({ type: 'FeatureCollection', features: N.traces.map(([g, c]) => ({ type: 'Feature', properties: { g }, geometry: { type: 'LineString', coordinates: c } })) });
+    // une gare d'Île-de-France déjà sur la carte n'est pas dessinée deux fois
+    const pres = (ll) => D.gares.some((g) => Math.hypot((g.ll[0] - ll[0]) * 73000, (g.ll[1] - ll[1]) * 111200) < 420); map.getSource('nat-gares').setData({ type: 'FeatureCollection', features: N.gares.filter((g) => !pres(g.ll)).map((g) => ({ type: 'Feature', properties: { nom: g.nom, g: g.g, n: g.n, lon: g.ll[0], lat: g.ll[1] }, geometry: { type: 'Point', coordinates: g.ll } })) });
+    natPret = true; nuitF(night()); dernier = 0; bouge(true);
+  }
+  // les points de loin (une fois par seconde), et les rails de près (quand la vue change)
+  function grandesVues(n, z, b) {
+    if (!natPret || (disp.trains === false && !seuls)) return; const taux = hor ? Math.max(1, hor.taux) : 1;
+    if (z < 11.6 && !natOcc && n - natT > (z < 7 ? 1500 : 700) / Math.min(4, taux) && !seuls) { natOcc = true; natT = n; appel('pointsN', { ...heure(), cadre: [b.getWest() - 0.05, b.getSouth() - 0.05, b.getEast() + 0.05, b.getNorth() + 0.05] }).then((P) => map.getSource('nat-points').setData({ type: 'FeatureCollection', features: P.map(([k, x, y, l, r]) => { const L = D.lignes[NL + l]; return { type: 'Feature', properties: { k, r: r || 0, c: L.coul, p: L.genre === 'ter' || L.genre === 'tramtrain' ? 1 : 2 }, geometry: { type: 'Point', coordinates: [x, y] } }; }) })).catch((e) => console.log('[grandes lignes]', e)).then(() => { natOcc = false; }); }
+    if (z > 14.2) { const c = map.getCenter(), ville = VILLE.couvre(c.lng, c.lat), k = ville ? 'ville' : [c.lng.toFixed(2), c.lat.toFixed(2)].join(); if (k !== railsCle) { railsCle = k; if (ville) map.getSource('nat-rails').setData({ type: 'FeatureCollection', features: [] }); else { const cadre = [c.lng - 0.045, c.lat - 0.03, c.lng + 0.045, c.lat + 0.03]; Promise.all([appel('railsF', { cadre }), appel('railsN', { cadre })]).then(([F, N]) => { if (railsCle !== k) return; const L = poseRails(c, F, N); map.getSource('nat-rails').setData({ type: 'FeatureCollection', features: L.map(([m, p]) => ({ type: 'Feature', properties: { m }, geometry: { type: 'LineString', coordinates: p } })) }); }).catch(() => { railsCle = ''; }); } } }
+  }
+  // Les rails autour de ce qu'on regarde, hors de la ville en volume. En Île-de-France : le chemin même des trains ; ailleurs, et entre
+  // les deux, les voies du réseau national. Une voie nationale qui longe un rail déjà posé n'est pas redessinée : les trains passent dessus.
+  let VF = null; const CV = 20;
+  function poseRails(c, F, N) {
+    const kx = 111320 * Math.cos((c.lat * Math.PI) / 180), G = new Map(), m = (p) => [(p[0] - c.lng) * kx, (p[1] - c.lat) * KY], O = [];
+    for (const [mode, p] of F) { O.push([mode, p]); const q = p.map(m); for (let i = 1; i < q.length; i++) { const a = q[i - 1], b = q[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 0.05) continue; const s = { x: a[0], y: a[1], dx: (b[0] - a[0]) / l, dy: (b[1] - a[1]) / l, l }, n = Math.ceil(l / (CV / 2)), vu = new Set(); for (let k = 0; k <= n; k++) { const e = Math.floor((a[0] + s.dx * l * k / n) / CV) + '_' + Math.floor((a[1] + s.dy * l * k / n) / CV); if (!vu.has(e)) { vu.add(e); G.has(e) ? G.get(e).push(s) : G.set(e, [s]); } } } }
+    VF = { G, lng: c.lng, lat: c.lat, kx };
+    for (const p of N) { let run = []; const fin = () => { if (run.length > 1) O.push(['nat', run]); run = []; }; for (let i = 1; i < p.length; i++) { const a = m(p[i - 1]), b = m(p[i]), l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 12)); for (let k = i === 1 ? 0 : 1; k <= n; k++) { const x = a[0] + ((b[0] - a[0]) * k) / n, y = a[1] + ((b[1] - a[1]) * k) / n; if (surRail(x, y, (b[0] - a[0]) / (l || 1), (b[1] - a[1]) / (l || 1), 2.6)) fin(); else run.push([p[i - 1][0] + ((p[i][0] - p[i - 1][0]) * k) / n, p[i - 1][1] + ((p[i][1] - p[i - 1][1]) * k) / n]); } } fin(); }
+    return O;
+  }
+  // le rail posé le plus proche, dans l'axe de la marche
+  function surRail(x, y, ux, uy, r) { if (!VF) return null; const ci = Math.floor(x / CV), cj = Math.floor(y / CV); let b = null, bd = r; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const s of VF.G.get(ci + i + '_' + (cj + j)) || []) { if (Math.abs(s.dx * ux + s.dy * uy) < 0.94) continue; const t = Math.max(0, Math.min(s.l, (x - s.x) * s.dx + (y - s.y) * s.dy)), d = Math.hypot(x - s.x - s.dx * t, y - s.y - s.dy * t); if (d < bd) { bd = d; b = [s.x + s.dx * t, s.y + s.dy * t]; } } return b; }
   // les noms passent en clair la nuit
-  const nuitF = (n) => { for (const id of ['fr-gares-nom', 'fr-gares-nom2', 'fr-gares-nom3']) if (map.getLayer(id)) { map.setPaintProperty(id, 'text-color', n ? '#F2F6FB' : '#16202C'); map.setPaintProperty(id, 'text-halo-color', n ? 'rgba(12,22,44,0.92)' : 'rgba(255,255,255,0.95)'); } };
+  const nuitF = (n) => { for (const id of ['fr-gares-nom', 'fr-gares-nom2', 'fr-gares-nom3', 'nat-gares-nom']) if (map.getLayer(id)) { map.setPaintProperty(id, 'text-color', n ? '#F2F6FB' : '#16202C'); map.setPaintProperty(id, 'text-halo-color', n ? 'rgba(12,22,44,0.92)' : 'rgba(255,255,255,0.95)'); } if (map.getLayer('nat-lignes')) { map.setPaintProperty('nat-lignes', 'line-color', ['case', ['==', ['get', 'g'], 1], n ? '#E0688F' : '#B4476A', n ? '#5F7391' : '#8794A8']); for (const [id, j, s] of [['nat-ballast', '#A29A8E', '#3A3F4A'], ['nat-traverses', '#7D756B', '#2B2F38'], ['nat-rail', '#4F5358', '#7C8798']]) map.setPaintProperty(id, 'line-color', n ? s : j); } };
   async function dessine() {
     D = await appel('dessin', MODES); const ordre = { train: 0, tram: 1, cable: 1, funiculaire: 1, rer: 2, metro: 3 };
     for (const L of D.lignes) if (!L.bus && !map.hasImage('l-' + L.id)) map.addImage('l-' + L.id, pastille(L), { pixelRatio: 3 });
@@ -2604,10 +2815,11 @@ const RAIL = (() => {
   // ---------- les trains ----------
   // entre deux gares : démarrage et freinage doux
   const elan = (u) => { const a = 0.22; return u <= 0 ? 0 : u >= 1 ? 1 : u < a ? (u * u) / (2 * a * (1 - a)) : u > 1 - a ? 1 - ((1 - u) * (1 - u)) / (2 * a * (1 - a)) : (u - a / 2) / (1 - a); };
-  const KX = 111320 * Math.cos((REPERE.lat * Math.PI) / 180), KY = 111200, dist = (a, b) => Math.hypot((b[0] - a[0]) * KX, (b[1] - a[1]) * KY);
+  const KX = 111320 * Math.cos((REPERE.lat * Math.PI) / 180), KY = 111200, dist = (a, b) => Math.hypot((b[0] - a[0]) * 111320 * Math.cos((a[1] * Math.PI) / 180), (b[1] - a[1]) * KY);
   // sa place sur son bout de voie (mètres, milieu de la rame), et la rame elle-même : un morceau de la voie
   // (calée sur le milieu des vrais quais, quand on les connaît)
-  const ou = (r, t) => { if (BAS && r.e0 === undefined) cale(r); const a = r.s0 + (r.e0 || 0), b = r.s1 + (r.e1 || 0); return a + (b - a) * elan((t - r.t0) / (r.t1 - r.t0 || 1)); };
+  const allure = ([T, V, A], u) => { if (u <= 0) return 0; if (u >= 1) return 1; let i = 1; while (i < T.length - 1 && T[i] < u) i++; const d = T[i] - T[i - 1] || 1e-9, x = u - T[i - 1], v = V[i - 1] + ((V[i] - V[i - 1]) * x) / d; return (A[i - 1] + ((V[i - 1] + v) / 2) * x) / A[A.length - 1]; };
+  const ou = (r, t) => { if (r.n) return r.a ? (r.dep ? r.s0 : r.s1) : r.s0 + (r.s1 - r.s0) * allure(r.al, (t - r.t0) / (r.t1 - r.t0 || 1)); if (BAS && r.e0 === undefined) cale(r); const a = r.s0 + (r.e0 || 0), b = r.s1 + (r.e1 || 0); return a + (b - a) * elan((t - r.t0) / (r.t1 - r.t0 || 1)); };
   const cumul = (r) => { if (!r.d) { r.d = [0]; for (let i = 1; i < r.c.length; i++) r.d.push(r.d[i - 1] + dist(r.c[i - 1], r.c[i])); const k = r.L / (r.d[r.d.length - 1] || 1); r.d = r.d.map((x) => x * k); } return r.d; };
   function point(r, s) { const d = cumul(r), c = r.c; let i = 1; while (i < d.length - 1 && d[i] < s) i++; const u = Math.max(0, Math.min(1, (s - d[i - 1]) / (d[i] - d[i - 1] || 1))); return [c[i - 1][0] + (c[i][0] - c[i - 1][0]) * u, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * u, i]; }
   function rame(r, t, mini) { const m = ou(r, t), lg = Math.max(r.lg, mini), a = point(r, Math.max(0, m - lg / 2)), b = point(r, Math.min(r.L, m + lg / 2)), o = [[a[0], a[1]]]; for (let i = a[2]; i < b[2]; i++) o.push(r.c[i]); o.push([b[0], b[1]]); return o; }
@@ -2627,8 +2839,8 @@ const RAIL = (() => {
     SURF = { G, lo0, la0, tq };
   }
   // la voie la plus proche d'un point, dans le bon sens ; cote : décalage à droite (métro, tram) ou à gauche (train) avant de chercher
-  function pose3(fam, x, y, ux, uy) {
-    const cote = fam === 'metro' ? 0 : fam === 'tram' ? 1.6 : -1.7, px = x + uy * cote, py = y - ux * cote, ci = Math.floor(px / CS), cj = Math.floor(py / CS); let b = null, bd = fam === 'metro' ? 16 : 10;
+  function pose3(fam, x, y, ux, uy, exact) {
+    const cote = exact || fam === 'metro' ? 0 : fam === 'tram' ? 1.6 : -1.7, px = x + uy * cote, py = y - ux * cote, ci = Math.floor(px / CS), cj = Math.floor(py / CS); let b = null, bd = fam === 'metro' ? 16 : 10;
     for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const s of SURF.G.get(fam + (ci + i) + '_' + (cj + j)) || []) { const c = s.dx * ux + s.dy * uy; if (Math.abs(c) < 0.75) continue; const t = Math.max(0, Math.min(s.l, (px - s.x) * s.dx + (py - s.y) * s.dy)), d = Math.hypot(px - s.x - s.dx * t, py - s.y - s.dy * t); if (d < bd) { bd = d; b = [s.x + s.dx * t, s.y + s.dy * t, s.z + s.dz * t, c > 0 ? s.dx : -s.dx, c > 0 ? s.dy : -s.dy]; } }
     if (!b) return null; if (fam === 'metro') { b[0] += b[4] * 1.85; b[1] -= b[3] * 1.85; } return b;   // le métro roule à droite, de part et d'autre de l'axe du viaduc
   }
@@ -2636,45 +2848,48 @@ const RAIL = (() => {
   let BAS = null; const CB = 40;
   const RAILS = (m) => (m === 'metro' ? 0 : 1);
   async function dessous(adresse) {
-    const r = await cachedFetch(adresse + 'sous.json'); if (!r.ok) return; const j = await r.json(), G = new Map(), Q = new Map(), [lo0, la0] = j.o, lis = (a) => { const P = []; for (let i = 0, x = 0, y = 0, z = 0; i < a.length; i += 3) { x += a[i]; y += a[i + 1]; z += a[i + 2]; P.push([(x / 1e6) * KX, (y / 1e6) * KY, z / 10]); } return P; };
+    const r = await cachedFetch(adresse + 'sous2.json'); if (!r.ok) return; const j = await r.json(), G = new Map(), Q = new Map(), [lo0, la0] = j.o, cz = j.cz || 10, lis = (a) => { const P = []; for (let i = 0, x = 0, y = 0, z = 0; i < a.length; i += 3) { x += a[i]; y += a[i + 1]; z += a[i + 2]; P.push([(x / 1e6) * KX, (y / 1e6) * KY, z / cz]); } return P; };
     for (const [l, V] of Object.entries(j.voies)) for (const v of V) { const P = lis(v); for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d < 0.05) continue; const s = { x: a[0], y: a[1], z: a[2], dx: (b[0] - a[0]) / d, dy: (b[1] - a[1]) / d, dz: (b[2] - a[2]) / d, l: d }, n = Math.ceil(d / (CB / 2)), vu = new Set(); for (let k = 0; k <= n; k++) { const c = l + '|' + Math.floor((a[0] + ((b[0] - a[0]) * k) / n) / CB) + '_' + Math.floor((a[1] + ((b[1] - a[1]) * k) / n) / CB); if (!vu.has(c)) { vu.add(c); G.has(c) ? G.get(c).push(s) : G.set(c, [s]); } } } }
     for (const g of j.gares) Q.set(g.l + '|' + g.g, g.q.map(([cote, larg, v, pq], k) => { const P = lis(v), C = [0]; for (let i = 1; i < P.length; i++) C.push(C[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const L = C[C.length - 1], q = { cle: `M|${g.l}|${g.g}|${k}`, l: g.l, g: g.g, cote, larg, P, C, L, pq: pq || [] }, m = surQuai(q, 0); return Object.assign(q, { x: m[0], y: m[1], z: m[2], ux: m[3], uy: m[4] }); }));
-    BAS = { G, Q, lo0, la0 }; for (const x of vus) x.e0 = undefined; VILLE.sous.demarre(adresse + 'sous/', j, D.lignes.map((L) => [L.coul, L.mode === 'metro' ? (['1', '4', '6', '11', '14'].includes(L.court) ? 1 : 0) : 2]), (c) => scene(c).sous);
+    BAS = { G, Q, lo0, la0 }; for (const x of vus) x.e0 = undefined; VILLE.sous.demarre(adresse + 'sous2/', j, D.lignes.map((L) => [L.coul, L.mode === 'metro' ? (['1', '4', '6', '11', '14'].includes(L.court) ? 1 : 0) : 2]), (c) => scene(c).sous);
   }
   // le quai de tram où s'arrête une rame qui roule vers (ux, uy) : à droite d'habitude, au milieu ou à gauche parfois ; s : +1 à droite
   function quaiTram(x, y, ux, uy, r = 90) { let b = null, bd = 1e9; for (const q of (SURF && SURF.tq) || []) { const dx = q.x - x, dy = q.y - y, d = Math.hypot(dx, dy); if (d > r || Math.abs(q.wx * ux + q.wy * uy) > 0.45) continue; const droite = -q.wx * uy + q.wy * ux > 0 ? 1 : -1, lat = dx * uy - dy * ux, s = q.ile ? (lat > 0 ? 1 : -1) : droite, c = Math.abs(dx * ux + dy * uy) + 3 * Math.abs(lat) + (s < 0 ? 18 : 0); if (c < bd) { bd = c; b = { q, s, d: dx * ux + dy * uy, lat }; } } return b; }
   // un point du quai à x mètres de son milieu (sur l'axe de la voie), et le sens de marche
   function surQuai(q, x) { const s = Math.max(0, Math.min(q.L, q.L / 2 + x)); let i = 1; while (i < q.C.length - 1 && q.C[i] < s) i++; const a = q.P[i - 1], b = q.P[i], d = q.C[i] - q.C[i - 1] || 1, u = (q.L / 2 + x - q.C[i - 1]) / d; return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * Math.max(0, Math.min(1, u)), (b[0] - a[0]) / d, (b[1] - a[1]) / d]; }
-  // la rame s'arrête au milieu de son quai : écart entre l'arrêt des horaires et ce milieu, le long de la voie
+  // la rame s'arrête au milieu de son quai : les vrais chemins (r.x) y mènent déjà ; pour les autres, écart entre l'arrêt des horaires et ce milieu, le long de la voie
   function cale(r) {
+    if (r.x) { r.e0 = r.e1 = 0; return; }
     const e = (g, s) => { const a = point(r, Math.max(0, s - 12)), b = point(r, Math.min(r.L, s + 12)), ax = (a[0] - BAS.lo0) * KX, ay = (a[1] - BAS.la0) * KY, bx = (b[0] - BAS.lo0) * KX, by = (b[1] - BAS.la0) * KY, l = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / l, uy = (by - ay) / l, p = point(r, s), x = (p[0] - BAS.lo0) * KX, y = (p[1] - BAS.la0) * KY; let m = 0, bd = 1e9; for (const q of BAS.Q.get(r.l + '|' + g) || []) { if (q.ux * ux + q.uy * uy < 0.4) continue; const d = Math.hypot(q.x - x, q.y - y); if (d < bd) { bd = d; m = (q.x - x) * ux + (q.y - y) * uy; } } return bd < 190 ? Math.max(-66, Math.min(66, m)) : 0; };
     r.e0 = 0; r.e1 = 0; const m = D.lignes[r.l].mode; if (m === 'tram' && SURF && SURF.tq.length) { const f = (z) => { const a = point(r, Math.max(0, z - 12)), b = point(r, Math.min(r.L, z + 12)), ux = (b[0] - a[0]) * KX, uy = (b[1] - a[1]) * KY, l = Math.hypot(ux, uy) || 1, p = point(r, z), q = quaiTram((p[0] - SURF.lo0) * KX, (p[1] - SURF.la0) * KY, ux / l, uy / l, 70); return q && Math.abs(q.lat) < 12 ? Math.max(-40, Math.min(40, q.d)) : 0; }; r.e0 = f(r.s0); r.e1 = r.a ? r.e0 : f(r.s1); } if (m === 'tram' || m === 'cable') return; r.e0 = e(r.ga, r.s0); r.e1 = r.a ? r.e0 : e(r.gb, r.s1);
   }
-  function poseB(l, x, y, ux, uy) {
-    const ci = Math.floor(x / CB), cj = Math.floor(y / CB); let b = null, bd = 30; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const s of BAS.G.get(l + '|' + (ci + i) + '_' + (cj + j)) || []) { if (s.dx * ux + s.dy * uy < 0.6) continue; const t0 = (x - s.x) * s.dx + (y - s.y) * s.dy, t = Math.max(0, Math.min(s.l, t0)); if (Math.abs(t - t0) > 5) continue; const d = Math.hypot(x - s.x - s.dx * t, y - s.y - s.dy * t); if (d < bd) { bd = d; b = [s.x + s.dx * t, s.y + s.dy * t, s.z + s.dz * t, s.dx, s.dy]; } } return b;
+  function poseB(l, x, y, ux, uy, exact) {   // exact : le chemin suit déjà cette voie, au décimètre près
+    const ci = Math.floor(x / CB), cj = Math.floor(y / CB), jeu = exact ? 0.9 : 5; let b = null, bd = exact ? 3 : 30; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const s of BAS.G.get(l + '|' + (ci + i) + '_' + (cj + j)) || []) { if (s.dx * ux + s.dy * uy < 0.6) continue; const t0 = (x - s.x) * s.dx + (y - s.y) * s.dy, t = Math.max(0, Math.min(s.l, t0)); if (Math.abs(t - t0) > jeu) continue; const d = Math.hypot(x - s.x - s.dx * t, y - s.y - s.dy * t); if (d < bd) { bd = d; b = [s.x + s.dx * t, s.y + s.dy * t, s.z + s.dz * t, s.dx, s.dy]; } } return b;
   }
   // Tout ce qui roule près de ce qu'on regarde, calculé une fois par image : à l'air libre d'un côté, sous la rue de l'autre.
   let memo = null, memoT = -1, PAIR = [];
   function scene(c) {
-    const n0 = performance.now(); if (memo && n0 - memoT < 9) return memo; memoT = n0; PAIR = []; const air = [], rames = [], fen = [], portes = [], vide = { air, sous: { rames, fen, portes, halls: [], ferme: false, plaques: PLAQ, now: maintenant() } }; memo = vide; if (!D || (!SURF && !BAS) || (disp.trains === false && !seuls)) return vide;
-    const O0 = BAS || SURF, t = heure().t, now = maintenant(), X0 = (c.lng - O0.lo0) * KX, Y0 = (c.lat - O0.la0) * KY, z = map.getZoom(), k = z > 17 ? 700 : z > 15.6 ? 1100 : 1700, lisse = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+    const n0 = performance.now(); if (memo && n0 - memoT < 9) return memo; memoT = n0; PAIR = []; const air = [], rames = [], fen = [], portes = [], vide = { air, sous: { rames, fen, portes, halls: [], ferme: false, plaques: PLAQ, now: maintenant() } }; memo = vide; if (!D || (!SURF && !BAS && !natPret) || (disp.trains === false && !seuls)) return vide;
+    const O0 = BAS || SURF || { lo0: REPERE.lng, la0: REPERE.lat }, t = heure().t, now = maintenant(), X0 = (c.lng - O0.lo0) * KX, Y0 = (c.lat - O0.la0) * KY, z = map.getZoom(), k = z > 17 ? 700 : z > 15.6 ? 1100 : 1700, lisse = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
     // à pied, à l'arrêt ou derrière un bus, la rue reste fermée : on ne voit le métro que lorsqu'on s'y intéresse
     const intacte = !fond && (!!BUS.suit() || !!(gui && gui.phase !== 'bord')); vide.sous.ferme = intacte;
     if (BAS && !intacte && z > 15.6) { const H = vide.sous.halls; for (const Q of BAS.Q.values()) for (const q of Q) if (Math.hypot(q.x - X0, q.y - Y0) < 520) { const a = q.P[0], b = q.P[q.P.length - 1]; H.push([BAS.lo0 + a[0] / KX, BAS.la0 + a[1] / KY, BAS.lo0 + b[0] / KX, BAS.la0 + b[1] / KY]); } }
     for (const r of seuls ? vus.filter((q) => seuls.has(q.k)) : vus) {
+      if (r.n) { r.vol = 0; r.bas = 0; r.ecart = null; if (z > 14.6) grandTrain(r, t, c, k, air); continue; }
       const mode = D.lignes[r.l].mode, fam = GENRE[mode], S = fam && serie(r.l, r.k); r.vol = 0; r.bas = 0; r.ecart = null; if (!S) continue; const m = ou(r, t), p0 = point(r, m); if (Math.hypot((p0[0] - O0.lo0) * KX - X0, (p0[1] - O0.la0) * KY - Y0) > k) continue; const n = S.v.length, enBas = BAS && mode !== 'tram', PX = [], quai = r.a && enBas ? (BAS.Q.get(r.l + '|' + r.ga) || []) : [];
       const ouT = r.a && mode === 'tram' && z > 16.6 && S.p ? GENS.portes(now, now + (r.t0 - t) * 1e4, now + (r.t1 - t) * 1e4, 'M') : null; let coteT = 0;
       let ouv = null; if (r.a && enBas && z > 16.4) ouv = GENS.portes(now, now + (r.t0 - t) * 1e4, now + (r.t1 - t) * 1e4, 'M');
       for (let i = 0; i < n; i++) {
         const [nom, xv, sens] = S.v[i], pv = S.pv[nom] || 5, s = m + xv, a = point(r, Math.max(0, s + pv)), b = point(r, Math.max(0, s - pv)), ax = (a[0] - O0.lo0) * KX, ay = (a[1] - O0.la0) * KY, bx = (b[0] - O0.lo0) * KX, by = (b[1] - O0.la0) * KY, l = Math.hypot(ax - bx, ay - by); if (l < 0.6) continue; const ux = (ax - bx) / l, uy = (ay - by) / l, queue = i === n - 1;
-        let A = enBas ? poseB(r.l, ax, ay, ux, uy) : null, B = A && poseB(r.l, bx, by, ux, uy);
+        let A = enBas ? poseB(r.l, ax, ay, ux, uy, r.x) : null, B = A && poseB(r.l, bx, by, ux, uy, r.x);
         if (A && B && (A[2] + B[2]) / 2 < -0.6) {
           const L = Math.hypot(A[0] - B[0], A[1] - B[1]) || 1; if (L < pv * 0.8) continue; const fx = (A[0] - B[0]) / L, fy = (A[1] - B[1]) / L, x = (A[0] + B[0]) / 2, y = (A[1] + B[1]) / 2, alt = (A[2] + B[2]) / 2 - 0.1, e0 = Math.abs(s - r.s0 - (r.e0 || 0)), e1 = Math.abs(s - r.s1 - (r.e1 || 0)), dem = r.lg / 2; r.bas++; PX.push([BAS.lo0 + x / KX, BAS.la0 + y / KY]);
           const v = { lng: BAS.lo0 + x / KX, lat: BAS.la0 + y / KY, fx: fx * sens, fy: fy * sens, alt, pente: ((A[2] - B[2]) / L) * sens, nom, queue: queue || (sens < 0 && i > 0), cache: i > 0 && !queue, roul: s / 0.42, l: r.l, dest: r.t, lampe: 0.32 + 0.78 * lisse(dem + 12, dem - 6, Math.min(e0, e1)) }; rames.push(v); if (i === n >> 1) r.ecart = [v.lng - p0[0], v.lat - p0[1], alt];
           if (ouv && ouv.o > 0.01) { const V = S.vt, q = quai.reduce((o, w) => (w.ux * fx + w.uy * fy > 0.4 && (!o || Math.hypot(w.x - x, w.y - y) < Math.hypot(o.x - x, o.y - y)) ? w : o), null); if (q && V) for (const d of S.p[nom] || []) portes.push({ lng: v.lng + (v.fx * d) / KX, lat: v.lat + (v.fy * d) / KY, fx: v.fx, fy: v.fy, alt: alt + V[3], cote: q.cote * sens * V[1], o: ouv.o, l: V[0], h: V[2], coul: V[4] }); }
           continue;
         }
-        if (!SURF) continue; A = pose3(fam, ax, ay, ux, uy); B = pose3(fam, bx, by, ux, uy); if (!A || !B) continue;
+        const A0 = A, B0 = B; A = SURF && pose3(fam, ax, ay, ux, uy, r.x); B = A && pose3(fam, bx, by, ux, uy, r.x);
+        if (!A || !B) { if (!r.x) continue; A = [ax, ay, A0 ? A0[2] : 0]; B = [bx, by, B0 ? B0[2] : 0]; }   // hors de la ville en volume : droit sur son chemin
         const L = Math.hypot(A[0] - B[0], A[1] - B[1]) || 1, zz = (A[2] + B[2]) / 2; if (zz < -0.6 || L < pv * 0.8) continue; const fx = (A[0] - B[0]) / L, fy = (A[1] - B[1]) / L; r.vol++;
         if (ouT && ouT.o > 0.004) { const x = (A[0] + B[0]) / 2, y = (A[1] + B[1]) / 2; if (!coteT) { const q = quaiTram(x, y, fx, fy, 70); coteT = q ? q.s : 1; } for (const d of S.p[nom] || []) PAIR.push([SURF.lo0 + x / KX, SURF.la0 + y / KY, Math.atan2(fx, fy), 1, d * sens, coteT, ouT.o, ouT.lampe]); }
         air.push({ lng: SURF.lo0 + (A[0] + B[0]) / 2 / KX, lat: SURF.la0 + (A[1] + B[1]) / 2 / KY, fx: fx * sens, fy: fy * sens, alt: Math.max(0.04, zz - (fam === 'metro' ? 0.42 : 0)), pente: ((A[2] - B[2]) / L) * sens, nom, queue: queue || (sens < 0 && i > 0), cache: i > 0 && !queue, roul: s / 0.42, l: r.l, dest: r.t }); if (i === n >> 1) { const v = air[air.length - 1]; r.ecart = [v.lng - p0[0], v.lat - p0[1], v.alt]; }
@@ -2683,10 +2898,30 @@ const RAIL = (() => {
     }
     if (z > 16.4 && BAS) voyageurs(X0, Y0, c); return vide;
   }
+  // Un train national : sur sa voie, au mètre près ; dans Paris, calé sur les rails que dessine le sol de la ville.
+  function grandTrain(r, t, c, k, air) {
+    const L = D.lignes[r.l], S = VILLE.serie('gl|' + L.genre); if (!S) return;   // sans modèle à lui, il reste vu de dessus
+    const m = ou(r, t), p0 = point(r, m), kx = 111320 * Math.cos((c.lat * Math.PI) / 180); if (Math.hypot((p0[0] - c.lng) * kx, (p0[1] - c.lat) * KY) > k + r.lg / 2) return; const n = S.v.length;
+    for (let i = 0; i < n; i++) {
+      const [nom, xv, sens] = S.v[i], pv = S.pv[nom] || 8, s = m + xv; if (s + pv > r.L || s - pv < 0) continue; const a = point(r, s + pv), b = point(r, s - pv), ax = (a[0] - c.lng) * kx, ay = (a[1] - c.lat) * KY, bx = (b[0] - c.lng) * kx, by = (b[1] - c.lat) * KY, l = Math.hypot(ax - bx, ay - by); if (l < 0.6) continue; let fx = (ax - bx) / l, fy = (ay - by) / l, lng = c.lng + (ax + bx) / 2 / kx, lat = c.lat + (ay + by) / 2 / KY, alt = 0.05, pente = 0; const queue = i === n - 1;
+      if (SURF && VILLE.couvre(lng, lat)) { const A = pose3('train', (a[0] - SURF.lo0) * KX, (a[1] - SURF.la0) * KY, fx, fy), B = pose3('train', (b[0] - SURF.lo0) * KX, (b[1] - SURF.la0) * KY, fx, fy); if (A && B) { const q = Math.hypot(A[0] - B[0], A[1] - B[1]) || 1; if (q > pv) { if ((A[2] + B[2]) / 2 < -0.6) continue; fx = (A[0] - B[0]) / q; fy = (A[1] - B[1]) / q; lng = SURF.lo0 + (A[0] + B[0]) / 2 / KX; lat = SURF.la0 + (A[1] + B[1]) / 2 / KY; alt = Math.max(0.04, (A[2] + B[2]) / 2); pente = ((A[2] - B[2]) / q) * sens; } } }
+      else if (VF) { const X_ = (p) => (p[0] - VF.lng) * VF.kx, Y_ = (p) => (p[1] - VF.lat) * KY, A = surRail(X_(a), Y_(a), fx, fy, 5), B = A && surRail(X_(b), Y_(b), fx, fy, 5), q = B ? Math.hypot(A[0] - B[0], A[1] - B[1]) : 0; if (q > pv) { fx = (A[0] - B[0]) / q; fy = (A[1] - B[1]) / q; lng = VF.lng + (A[0] + B[0]) / 2 / VF.kx; lat = VF.lat + (A[1] + B[1]) / 2 / KY; } }
+      r.vol++; air.push({ lng, lat, fx: fx * sens, fy: fy * sens, alt, pente, nom, queue: queue || (sens < 0 && i > 0), cache: i > 0 && !queue, roul: s / 0.42, l: r.l, dest: r.t }); if (i === n >> 1) r.ecart = [lng - p0[0], lat - p0[1], alt];
+    }
+  }
   const voitures = (c) => scene(c).air;
+  // l'œil de la caméra, et l'endroit de la chaussée derrière lequel on voit un point du sous-sol : les étiquettes s'y posent
+  const oeil = () => { const p = map.getFreeCameraOptions().position; return { lng: p.x * 360 - 180, lat: (360 / Math.PI) * Math.atan(Math.exp(((180 - p.y * 360) * Math.PI) / 180)) - 90, z: p.z * 40075016.7 * Math.cos((map.getCenter().lat * Math.PI) / 180) }; };
+  const surface_ = (E, lng, lat, alt) => { const k = E.z / Math.max(1, E.z - alt); return [E.lng + (lng - E.lng) * k, E.lat + (lat - E.lat) * k]; };
+  // les prochains passages, quai par quai
+  function etiquettes(z) {
+    const src = map.getSource('fr-quais'); if (!src) return; const L = [], n = maintenant(); if (BAS && z > 17.8 && !seuls && memo && !memo.sous.ferme) {
+      const E = oeil(), c = map.getCenter(); for (const q of PRES.values()) { const N = (q.nx || []).filter((x) => x.dep > n - 1500).slice(0, 2); if (!N.length) continue; const p = surQuai(q, -Math.min(17, q.L / 4)), w = q.cote * (1.42 + Math.min(5, q.larg) / 2), lng = BAS.lo0 + (p[0] + p[4] * w) / KX, lat = BAS.la0 + (p[1] - p[3] * w) / KY, d = Math.hypot((lng - c.lng) * KX, (lat - c.lat) * KY); if (d > 190) continue; const min = (x) => { const m = (x.arr - n) / 60000; return m <= 0.05 ? 'à quai' : m < 0.75 ? 'arrive' : `${Math.round(m)} min`; }, Li = D.lignes[q.l], g = surface_(E, lng, lat, p[2] + 3.4); L.push({ type: 'Feature', properties: { i: 'l-' + Li.id, m: min(N[0]), s: N[1] ? '  ·  ' + min(N[1]) : '', d: N[0].tete.replace(/ \(.*\)$/, ''), v: N[0].vif, o: Math.round(d) }, geometry: { type: 'Point', coordinates: g } }); }
+    } if (L.length || etiquettes.n) src.setData({ type: 'FeatureCollection', features: L }); etiquettes.n = L.length;
+  }
   // ---------- les voyageurs des quais voisins ----------
   const PRES = new Map(); let quaiT = -1e9, quaiCle = '', PLAQ = [];
-  const plaquesDe = (q) => { if (q.pl) return q.pl; const nom = (D.gares.find((g) => g.g === q.g) || {}).nom || '', L = []; for (let i = 0; i < q.pq.length; i += 2) { const p = surQuai(q, q.pq[i]), n = [p[4] * q.cote, -p[3] * q.cote], d = q.pq[i + 1] - 0.09; L.push({ lng: BAS.lo0 + (p[0] + n[0] * d) / KX, lat: BAS.la0 + (p[1] + n[1] * d) / KY, z: p[2] + 4.3, n, h: 0.56, t: nom, genre: 'gare', lum: 1 }); } return (q.pl = L); };
+  const plaquesDe = (q) => { if (q.pl) return q.pl; const nom = (D.gares.find((g) => g.g === q.g) || {}).nom || '', L = []; for (let i = 0; i < q.pq.length; i += 2) { const p = surQuai(q, q.pq[i]), c = q.pq[i + 1] < 0 ? -q.cote : q.cote, n = [p[4] * c, -p[3] * c], d = Math.abs(q.pq[i + 1]) - 0.09; L.push({ lng: BAS.lo0 + (p[0] + n[0] * d) / KX, lat: BAS.la0 + (p[1] + n[1] * d) / KY, z: p[2] + 2.98, n, h: 0.56, t: nom, genre: 'gare', lum: 1 }); } return (q.pl = L); };
   // les gens qui attendent le tram, au bord du vrai quai
   const TRAMS = new Map();
   function attendTram(l, ga, ux, uy) {
@@ -2700,8 +2935,10 @@ const RAIL = (() => {
     for (const [k] of PRES) if (!vu.has(k)) { PRES.delete(k); GENS.sansQuai(k); }
     for (const q of L) if (!PRES.has(q.cle)) { PRES.set(q.cle, q); inscris(q); }
     for (const [k, q] of TRAMS) if (q && Math.hypot((q.lng - ct.lng) * KX, (q.lat - ct.lat) * KY) > 420) { TRAMS.delete(k); GENS.sansQuai(k); } PLAQ = L.flatMap(plaquesDe); const g = [...new Set(L.map((q) => q.g).concat(D.gares.filter((q) => Math.hypot((q.ll[0] - ct.lng) * KX, (q.ll[1] - ct.lat) * KY) < 330 && q.l.some((l) => D.lignes[l].mode === 'tram')).map((q) => q.g)))], cle = g.join(); if (!g.length || (cle === quaiCle && n - demandeT < 14000 / (hor ? Math.max(1, hor.taux) : 1))) return; quaiCle = cle; demandeT = n; const h = heure(), now = maintenant();
-    appel('passages', { ...h, gares: g }).then((P) => { for (const [l, ga, ux, uy, a0, d0, bout] of P) { const arr = bout < 0 ? Math.min(a0, d0 - 4) : a0, dep = bout > 0 ? Math.max(d0, a0 + 3) : Math.max(d0, arr + 1.6);   // au terminus, l'horaire ne donne qu'une heure : la rame y reste un moment
-      if (D.lignes[l].mode === 'tram') { const k = attendTram(l, ga, ux, uy), w = k && GENS.quais().get(k); if (w) { w.depart = bout < 0; w.arrivee = bout > 0; const ici = Date.now(); GENS.passage(k, { arr: ici + (arr - h.t) * 1e4, dep: ici + (dep - h.t) * 1e4 }, ici); } } else for (const q of BAS.Q.get(l + '|' + ga) || []) if (PRES.has(q.cle) && q.ux * ux + q.uy * uy > 0.4) { const w = GENS.quais().get(q.cle); if (w) { w.depart = bout < 0; w.arrivee = bout > 0; GENS.passage(q.cle, { arr: now + (arr - h.t) * 1e4, dep: now + (dep - h.t) * 1e4 }, now); } break; } } }).catch(() => {});
+    appel('passages', { ...h, gares: g, apres: 180 }).then((P) => { const lu = new Set(); for (const [l, ga, ux, uy, a0, d0, bout, tete, vif, lo, la] of P) { const arr = bout < 0 ? Math.min(a0, d0 - 4) : a0, dep = bout > 0 ? Math.max(d0, a0 + 3) : Math.max(d0, arr + 1.6);   // au terminus, l'horaire ne donne qu'une heure : la rame y reste un moment
+      const Q_ = (BAS.Q.get(l + '|' + ga) || []).filter((q) => q.ux * ux + q.uy * uy > 0.4), loin = (q) => Math.hypot(q.x - (lo - BAS.lo0) * KX, q.y - (la - BAS.la0) * KY); if (Q_.length > 1 && lo) Q_.sort((a, b) => loin(a) - loin(b)); for (const q of Q_) if (!lu.has(q)) { lu.add(q); q.nx = []; }   // le quai où il s'arrête vraiment, quand il y en a plusieurs dans son sens
+      if (Q_.length) { const q = Q_[0]; if (bout <= 0) q.nx.push({ arr: now + (arr - h.t) * 1e4, dep: now + (dep - h.t) * 1e4, tete, vif }); }
+      if (arr > h.t + 60) continue; if (D.lignes[l].mode === 'tram') { const k = attendTram(l, ga, ux, uy), w = k && GENS.quais().get(k); if (w) { w.depart = bout < 0; w.arrivee = bout > 0; const ici = Date.now(); GENS.passage(k, { arr: ici + (arr - h.t) * 1e4, dep: ici + (dep - h.t) * 1e4 }, ici); } } else if (Q_.length && PRES.has(Q_[0].cle)) { const q = Q_[0], w = GENS.quais().get(q.cle); if (w) { w.depart = bout < 0; w.arrivee = bout > 0; GENS.passage(q.cle, { arr: now + (arr - h.t) * 1e4, dep: now + (dep - h.t) * 1e4 }, now); } } } for (const q of lu) q.nx.sort((a, b) => a.arr - b.arr); }).catch(() => {});
   }
   let demandeT = -1e9;
   function inscris(q) {
@@ -2718,29 +2955,30 @@ const RAIL = (() => {
     appel('zones', { ...heure(), ll: [c.lng, c.lat], cle, r: z > 16 ? 420 : 800 }).then((Z) => { const v = Z.join(); if (v !== zonesV) { zonesV = v; send({ type: 'zones', z: Z }); } }).catch(() => {});
   }
   /** Passages annoncés, reçus de l'appli : [ligne, quai officiel, destination, heure en ms, supprimé]. */
+  function retards(L) { appel('retards', { L, date: heure().date }).then((r) => { if (r.n) { dernier = 0; natT = -1e9; send({ type: 'directN', n: r.total }); } }).catch((e) => console.log('[retards]', e)); }
   function tempsReel(L) { if (hor) return; const h = heure(), n = Date.now(); appel('recale', { ...h, L: L.map(([l, q, t, at, x]) => [l, q, t, h.t + (at - n) / 1e4, x]) }).then((r) => { if (r.n) { dernier = 0; BUS.horloge(); send({ type: 'direct', n: r.total }); } }).catch((e) => console.log('[temps réel]', e)); }
   async function bouge(force) {
     const n = performance.now(), z = map.getZoom(); demandeZones(n, z); if (D && n - compter > 60000) { compter = n; appel('compte', heure()).then((x) => send({ type: 'circulation', n: x })).catch(() => {}); }
-    if (!D || (disp.trains === false && !seuls) || z < 9.5) return; const b = map.getBounds(), clef = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((x) => x.toFixed(z > 14 ? 3 : 2)).join(), taux = hor ? Math.max(1, hor.taux) : 1;
+    if (!D) return; const b = map.getBounds(); grandesVues(n, z, b); if ((disp.trains === false && !seuls) || z < 9.5) return; const clef = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((x) => x.toFixed(z > 14 ? 3 : 2)).join(), taux = hor ? Math.max(1, hor.taux) : 1;
     if (!occupe && (force || (clef !== vue && n - dernier > 250) || n - dernier > 2000 / taux)) {
-      occupe = true; dernier = n; vue = clef; const q = appel('trains', { ...heure(), cadre: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], cle: suivi || undefined }).then((r) => { const av = new Map(vus.map((x) => [x.k, x])); vus = r.L.map((x) => { const a = av.get(x.k); if (!a || a.a !== x.a || a.ga !== x.ga || a.gb !== x.gb) return x; a.t0 = x.t0; a.t1 = x.t1; a.h = x.h; a.e = x.e; return a; }); if (suivi) { const t = vus.find((x) => x.k === suivi); if (t) send({ type: 'frtrain', k: t.k, prochaine: t.g, h: t.h / 6, arret: t.a }); } }).catch((e) => console.log('[réseau]', e)).then(() => { occupe = false; }); if (force) await q;
+      occupe = true; dernier = n; vue = clef; const a_ = { ...heure(), cadre: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], cle: suivi || undefined }, q = Promise.all([appel('trains', a_), natPret && z > 11 ? appel('grands', a_).catch(() => ({ L: [] })) : { L: [] }]).then(([r, g]) => { for (const x of g.L) { x.l += NL; x.ga += 2e5; x.gb += 2e5; r.L.push(x); } const av = new Map(vus.map((x) => [x.k, x])); vus = r.L.map((x) => { const a = av.get(x.k); if (!a || x.n || a.a !== x.a || a.ga !== x.ga || a.gb !== x.gb) return x; a.t0 = x.t0; a.t1 = x.t1; a.h = x.h; a.e = x.e; return a; }); if (suivi) { const t = vus.find((x) => x.k === suivi); if (t) send({ type: 'frtrain', k: t.k, prochaine: t.g, h: t.h / 6, arret: t.a, ...(t.n ? { v: t.v } : {}) }); } }).catch((e) => console.log('[réseau]', e)).then(() => { occupe = false; }); if (force) await q;
     }
     if (!force && n - pose < (z > 15 ? 33 : z > 13 ? 90 : 400)) return; pose = n; dessineTrains(z);
   }
-  function dessineTrains(z = map.getZoom()) { const t = heure().t, mini = 15 * mppAt(Math.max(9.5, z)); map.getSource('fr-trains').setData({ type: 'FeatureCollection', features: (seuls ? vus.filter((r) => seuls.has(r.k)) : vus).map((r) => ({ type: 'Feature', properties: { k: r.k, f: D.lignes[r.l].coul, m: D.lignes[r.l].mode, v: (z > 16.25 || (fond && z > 15.1)) && (r.vol || r.bas) ? 1 : 0, i: 'l-' + D.lignes[r.l].id }, geometry: { type: 'LineString', coordinates: rame(r, t, mini) } })) }); if (z > 16.1) map.getSource('fr-rames').setData({ type: 'FeatureCollection', features: vus.filter((r) => (r.vol || r.bas) && (!seuls || seuls.has(r.k))).map((r) => { const p = point(r, ou(r, t)); return { type: 'Feature', properties: { i: 'l-' + D.lignes[r.l].id }, geometry: { type: 'Point', coordinates: [p[0], p[1]] } }; }) }); }
+  function dessineTrains(z = map.getZoom()) { const t = heure().t, mini = 15 * mppAt(Math.max(9.5, z)), E_ = z > 16.1 ? oeil() : null; etiquettes(z); map.getSource('fr-trains').setData({ type: 'FeatureCollection', features: (seuls ? vus.filter((r) => seuls.has(r.k)) : vus).map((r) => ({ type: 'Feature', properties: { k: r.k, f: D.lignes[r.l].coul, m: D.lignes[r.l].mode, v: (z > 16.25 || (fond && z > 15.1)) && (r.vol || r.bas) ? 1 : 0, i: r.n ? 'g-' + D.lignes[r.l].court : 'l-' + D.lignes[r.l].id }, geometry: { type: 'LineString', coordinates: rame(r, t, mini) } })) }); if (z > 16.1) map.getSource('fr-rames').setData({ type: 'FeatureCollection', features: vus.filter((r) => (r.vol || r.bas) && (!seuls || seuls.has(r.k))).map((r) => { const p = point(r, ou(r, t)), e = r.ecart || [0, 0, 0], g = e[2] < -1 ? surface_(E_, p[0] + e[0], p[1] + e[1], e[2] + 3.4) : [p[0], p[1]]; return { type: 'Feature', properties: { i: r.n ? 'g-' + D.lignes[r.l].court : 'l-' + D.lignes[r.l].id }, geometry: { type: 'Point', coordinates: g } }; }) }); }
   // Suivi d'un train touché : la caméra glisse avec lui.
  
   // où est le train suivi : la caméra (carte/index.html) l'accompagne
-  function place() { const r = suivi && vus.find((x) => x.k === suivi); if (!r) return null; const m = ou(r, heure().t), p = point(r, m), e = point(r, m + 20), q = point(r, Math.max(0, m - 20)), v = r.ecart || [0, 0, 0], bas = !r.vol; return { ll: [p[0] + v[0], p[1] + v[1]], cap: (Math.atan2((e[0] - q[0]) * KX, (e[1] - q[1]) * KY) * 180) / Math.PI, alt: v[2], bas, z: bas && !fond ? 16.6 : 17.75, pitch: bas && !fond ? 50 : 61 }; }
+  function place() { const r = suivi && vus.find((x) => x.k === suivi); if (!r) return null; const m = ou(r, heure().t), p = point(r, m), e = point(r, m + 20), q = point(r, Math.max(0, m - 20)), v = r.ecart || [0, 0, 0], bas = !r.vol; const kx = 111320 * Math.cos((p[1] * Math.PI) / 180), cap = (Math.atan2((e[0] - q[0]) * kx, (e[1] - q[1]) * KY) * 180) / Math.PI; if (r.n) return { ll: [p[0] + v[0], p[1] + v[1]], cap, alt: v[2] || 0, bas: false, z: r.v > 140 ? 16.4 : 17, pitch: 63 }; return { ll: [p[0] + v[0], p[1] + v[1]], cap, alt: v[2], bas, z: bas && !fond ? 16.6 : 17.75, pitch: bas && !fond ? 50 : 61 }; }
   function touche(p) {
-    const q = (r, l) => map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: l.filter((x) => map.getLayer(x)) }), t = q(9, ['fr-trains-bord'])[0]; if (t) { send({ type: 'frtouche', k: t.properties.k }); return true; }
-    const g = q(14, ['fr-gares', 'fr-gares-nom', 'fr-gares-nom2', 'fr-gares-nom3'])[0]; if (g) { send({ type: 'frgare', g: g.properties.g, nom: g.properties.nom, ll: [g.properties.lon, g.properties.lat] }); return true; } return false;
+    const q = (r, l) => map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: l.filter((x) => map.getLayer(x)) }), t = q(9, ['fr-trains-bord', 'nat-points'])[0]; if (t) { send({ type: 'frtouche', k: t.properties.k }); return true; }
+    const g = q(14, ['fr-gares', 'fr-gares-nom', 'fr-gares-nom2', 'fr-gares-nom3', 'nat-gares', 'nat-gares-nom'])[0]; if (g) { send({ type: 'frgare', g: g.properties.g, nom: g.properties.nom, ll: [g.properties.lon, g.properties.lat] }); return true; } return false;
   }
   return {
-    demarre(src, base) { w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); w.onmessage = (e) => { const { id, r, err } = e.data, a = att.get(id); if (!a) return; att.delete(id); err ? a[1](new Error(err)) : a[0](r); }; w.postMessage({ f: 'ouvre', a: base }); couches(); surface(base).then(() => { VILLE.rames3d((c) => { const a = voitures(c), b = BUS.air(c); return b.length ? a.concat(b) : a; }); TRAFIC.regle(() => heure().t * 10); window.__rames = voitures; window.__scene = scene; }).catch((e) => console.log('[surface]', e)); return dessine().then(() => dessous(base).catch((e) => console.log('[sous]', e))); },
+    demarre(src, base) { w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); w.onmessage = (e) => { const { id, r, err } = e.data, a = att.get(id); if (!a) return; att.delete(id); err ? a[1](new Error(err)) : a[0](r); }; w.postMessage({ f: 'ouvre', a: base }); couches(); surface(base).then(() => { VILLE.rames3d((c) => { const a = voitures(c), b = BUS.air(c); return b.length ? a.concat(b) : a; }); TRAFIC.regle(() => heure().t * 10); window.__rames = voitures; window.__scene = scene; }).catch((e) => console.log('[surface]', e)); return dessine().then(() => dessous(base).catch((e) => console.log('[sous]', e))).then(() => grandesLignes().catch((e) => console.log('[grandes lignes]', e))); },
     appel, bouge, touche, heure, taux: () => (hor ? Math.max(1, hor.taux) : 1), fond(on) { fond = on; pose = 0; if (map.getLayer('fr-lignes') && !pale) for (const [id, v] of [['fr-lignes', VOILE], ['fr-lignes-bord', BORD]]) map.setPaintProperty(id, 'line-opacity', on ? ['interpolate', ['linear'], ['zoom'], 14.4, 0.85, 15.2, 0] : v); }, nuit: nuitF, horloge(at, taux) { hor = taux === 1 && Math.abs(at - Date.now()) < 2000 ? null : { at, taux, real: Date.now() }; dernier = 0; },
     // un trajet est affiché : le reste du réseau s'efface
-    pale(on, cles) { seuls = on ? cles || new Set() : null; pose = 0; if (pale === on) return; pale = on; for (const [id, p, v] of [['fr-lignes', 'line-opacity', on ? 0.16 : VOILE], ['fr-lignes-bord', 'line-opacity', on ? 0 : BORD]]) if (map.getLayer(id)) map.setPaintProperty(id, p, v); for (const id of ['fr-gares', 'fr-gares-nom', 'fr-gares-nom2', 'fr-gares-nom3']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible'); dernier = 0; }, place, tempsReel, portes: () => PAIR, suit: () => suivi, suivre(k) { suivi = k || null; dernier = 0; }, ligne: (i) => D && D.lignes[i], etat: () => ({ trains: vus.length, lignes: D ? D.lignes.length : 0 }),
+    pale(on, cles) { seuls = on ? cles || new Set() : null; pose = 0; if (pale === on) return; pale = on; for (const [id, p, v] of [['fr-lignes', 'line-opacity', on ? 0.16 : VOILE], ['fr-lignes-bord', 'line-opacity', on ? 0 : BORD]]) if (map.getLayer(id)) map.setPaintProperty(id, p, v); if (map.getLayer('nat-lignes')) map.setPaintProperty('nat-lignes', 'line-opacity', on ? 0.25 : ['interpolate', ['linear'], ['zoom'], 4, 0.7, 12, 0.75, 14.2, 0.6, 15.4, 0]); for (const id of ['fr-gares', 'fr-gares-nom', 'fr-gares-nom2', 'fr-gares-nom3', 'nat-gares', 'nat-gares-nom', 'nat-points']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'none' : 'visible'); dernier = 0; }, place, tempsReel, retards, portes: () => PAIR, suit: () => suivi, suivre(k) { suivi = k || null; dernier = 0; }, ligne: (i) => D && D.lignes[i], etat: () => ({ trains: vus.length, lignes: D ? D.lignes.length : 0 }),
     async demande(m) { try { const a = { ...(m.a || {}) }; if (['departs', 'plan'].includes(m.f) && !a.date) Object.assign(a, heure()); send({ type: 'reponse', id: m.id, r: await appel(m.f, a) }); } catch (e) { send({ type: 'reponse', id: m.id, err: String(e.message || e) }); } },
   };
 })();
@@ -3291,6 +3529,7 @@ function onMessage(m) {
   if (m.type === 'demande') { if (FRANCE) RAIL.demande(m); }
   else if (m.type === 'frsuivre') { if (FRANCE) { const b = !!m.k && m.k.endsWith('|b'); padBottom = m.padBottom ?? padBottom; if (frS) frS.bas = padBottom; RAIL.suivre(b ? null : m.k); BUS.suivre(b ? m.k : null); } }
   else if (m.type === 'tr') { if (FRANCE) RAIL.tempsReel(m.L); }
+  else if (m.type === 'retards') { if (FRANCE) RAIL.retards(m.L); }
   else if (m.type === 'fond') { if (FRANCE) { VILLE.fond(!!m.on); RAIL.fond(!!m.on); if (m.on && map.getZoom() < 15.4) map.easeTo({ zoom: 16.2, pitch: flat ? 0 : 52, duration: calm ? 0 : 900 }); } }
   else if (m.type === 'horloge') { if (FRANCE) { RAIL.horloge(m.at, m.taux); BUS.horloge(); } }
   else if (m.type === 'init' && !DAKAR) { /* ni TER ni BRT ici */ }
