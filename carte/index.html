@@ -699,7 +699,7 @@ const RESEAU = (() => {
   }
   // arrivées et départs d'un parcours, cumulés depuis son premier départ
   const profil = (q, m) => { let r = q.prof.get(m); if (r) return r; const [s, , a, d] = q.motifs[m], n = q.suites[s][2].length, da = decode(a, n), dd = d ? decode(d, n) : null, A = new Int32Array(n), D = new Int32Array(n); if (dd) for (let i = 0, t = 0; i < n; i++) { if (i) t += da[i]; A[i] = t; t += dd[i]; D[i] = i ? t : (t = 0); } else for (let i = 0, t = 0; i < n; i++) { t += da[i] * q.u; A[i] = D[i] = t; } r = { A, D }; q.prof.set(m, r); return r; };
-  async function paquet(nom) { return P[nom] || (P[nom] = (async () => { const j = await lire(nom === 'fer' ? 'reseau.json' : nom === 'nat' ? '../nat/nat.json' : 'bus.json'), q = range(j, nom); if (nom === 'nat') { q.parc = j.parc; q.sauts = j.sauts; } if (nom === 'fer') { q.corr = new Map(); for (const [a, b, t] of await lire('corresp.json')) (q.corr.get(a) || q.corr.set(a, []).get(a)).push(b, t); } return (P[nom + '_'] = q); })()); }
+  async function paquet(nom) { return P[nom] || (P[nom] = (async () => { const j = await lire(nom === 'fer' ? 'reseau.json' : nom === 'nat' ? '../nat/nat.json' : 'bus.json'), q = range(j, nom); if (nom === 'nat') { q.parc = j.parc; q.sauts = j.sauts; q.regions = j.regions; } if (nom === 'fer') { q.corr = new Map(); for (const [a, b, t] of await lire('corresp.json')) (q.corr.get(a) || q.corr.set(a, []).get(a)).push(b, t); } return (P[nom + '_'] = q); })()); }
   // départs d'un jour : parcours → heures triées
   function jour(nom, date) { const k = nom + date; if (!JOURS.has(k)) JOURS.set(k, (async () => { const q = await paquet(nom), M = new Map(); let j = []; try { j = await lire(nom === 'nat' ? `../nat/jours/${date}.json` : `jours/${date}-${nom}.json`); } catch (_) {} if (nom === 'nat') M.num = new Map(j.map((x) => [x[0], x[2]])); for (const [m, d] of j) { const t = new Int32Array(d.length); for (let i = 0, s = 0; i < d.length; i++) t[i] = (s += d[i]) * q.u; M.set(m, t); } M.nb = j.reduce((s, x) => s + x[1].length, 0); M.act = new Map(); for (const m of M.keys()) { const s = q.motifs[m][0]; (M.act.get(s) || M.act.set(s, []).get(s)).push(m); } JOURS.get(k).pret = M; return M; })()); return JOURS.get(k); }
   const veille = (date) => new Date(Date.parse(date + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10), J24 = 8640;
@@ -822,7 +822,29 @@ const RESEAU = (() => {
   // part du chemin faite à la part u du temps, et vitesse relative
   function part({ T, V, D }, u) { if (u <= 0) return [0, 0]; if (u >= 1) return [1, 0]; let i = 1; while (i < T.length - 1 && T[i] < u) i++; const d = T[i] - T[i - 1] || 1e-9, t = u - T[i - 1], v = V[i - 1] + ((V[i] - V[i - 1]) * t) / d, F = D[D.length - 1]; return [(D[i - 1] + ((V[i - 1] + v) / 2) * t) / F, v / F]; }
   const surC = (r, s) => { let a = 0, b = r.n - 1; while (b - a > 1) { const m = (a + b) >> 1; if (r.c[m] <= s) a = m; else b = m; } const u = Math.max(0, Math.min(1, (s - r.c[a]) / (r.c[b] - r.c[a] || 1))); return [r.x[a] + (r.x[b] - r.x[a]) * u, r.y[a] + (r.y[b] - r.y[a]) * u, a]; };
-  const LGN = { tgv: 200, ouigo: 200, lyria: 200, ice: 200, eurostar: 390, frecciarossa: 202, ave: 200, ic: 210, nuit: 260, ter: 81, tramtrain: 42 }, lgN = (q, l) => LGN[q.lignes[l].genre] || 100;
+  // Le matériel : [modèle (scripts/vehicules/rames_nat.py), jusqu'à quelle part des trains]. Un même train garde toujours le même ; sur une ligne de TER, presque tous sont du même type.
+  const MATL = { tgvd: 200, tgvr: 200, ouigo: 200, lyria: 200, ice: 200, e320: 399, pbka: 200, fr1000: 200, ave: 200, corail: 203, nuit: 255, dualis: 42, regiolis: 72, regiolis6: 103, agc: 73, agc3: 57, x73: 29, omneo: 110, omneo5: 87 };
+  const MATN = { tgv: [['tgvd', 0.8], ['tgvr', 1]], ouigo: [['ouigo', 1]], lyria: [['lyria', 1]], ice: [['ice', 1]], eurostar: [['e320', 0.5], ['pbka', 1]], frecciarossa: [['fr1000', 1]], ave: [['ave', 1]], ic: [['corail', 1]], nuit: [['nuit', 1]], tramtrain: [['dualis', 1]] };
+  // Les TER : les couleurs de la région (avant et portes, détails, et parfois la caisse des AGC), puis le matériel des grandes lignes (K : Krono), des lignes de ville (C : Citi) et des petites lignes (P : Proxi)
+  const TERN = {
+    hdf: { c: [0x2a3baf, 0x7ac142], K: [['omneo', 0.55], ['regiolis6', 0.8], ['agc', 1]], C: [['omneo', 0.35], ['agc', 0.8], ['regiolis6', 1]], P: [['agc3', 0.6], ['regiolis', 0.8], ['x73', 1]] },
+    nor: { c: [0x3e434a, 0x24355c], K: [['omneo', 0.85], ['regiolis6', 1]], C: [['regiolis6', 0.3], ['agc', 0.8], ['omneo5', 1]], P: [['agc3', 0.7], ['x73', 1]] },
+    bre: { c: [0x22272d, 0x3fa9d6], K: [['omneo', 0.75], ['agc', 1]], C: [['omneo5', 0.5], ['agc', 1]], P: [['agc3', 0.5], ['x73', 1]] },
+    pdl: { c: [0x2aa5dc, 0x7d868e], K: [['omneo', 0.6], ['regiolis', 1]], C: [['regiolis', 0.45], ['agc', 1]], P: [['agc3', 0.5], ['x73', 1]] },
+    cvl: { c: [0x2b4fc0, 0xd3d7da], K: [['omneo', 0.9], ['agc', 1]], C: [['omneo5', 0.4], ['agc', 1]], P: [['agc3', 0.4], ['x73', 1]] },
+    naq: { c: [0xe0e3e6, 0xd8382d], K: [['regiolis', 0.6], ['omneo', 1]], C: [['regiolis', 0.35], ['omneo5', 0.6], ['agc', 1]], P: [['agc3', 0.4], ['x73', 0.8], ['regiolis', 1]] },
+    occ: { c: [0xd3202d, 0xf2c500, 0xe8323c], K: [['regiolis', 0.6], ['omneo', 1]], C: [['regiolis', 0.3], ['omneo5', 0.55], ['agc', 1]], P: [['agc3', 0.6], ['x73', 1]] },
+    pac: { c: [0x1f57b4, 0x8fd0ea, 0x3f6fd0], K: [['omneo', 0.7], ['regiolis', 1]], C: [['omneo5', 0.45], ['agc', 1]], P: [['agc3', 0.8], ['x73', 1]] },
+    ara: { c: [0x1f8fdb, 0xe9eef2], K: [['omneo', 0.6], ['agc', 1]], C: [['omneo', 0.45], ['agc', 1]], P: [['agc3', 0.4], ['x73', 1]] },
+    bfc: { c: [0x2b4fc0, 0xd3d7da], K: [['regiolis6', 0.35], ['regiolis', 0.7], ['agc', 1]], C: [['regiolis', 0.4], ['agc', 1]], P: [['agc3', 0.4], ['x73', 1]] },
+    ges: { c: [0x1e7bc4, 0xb5d334], K: [['regiolis6', 0.5], ['regiolis', 0.75], ['agc', 1]], C: [['regiolis', 0.4], ['agc', 1]], P: [['agc3', 0.35], ['x73', 1]] },
+    fr: { c: [0x2b4fc0, 0xd3d7da], K: [['omneo', 0.5], ['agc', 1]], C: [['agc', 1]], P: [['agc3', 0.5], ['x73', 1]] },
+  };
+  const brasse = (t) => { let h = 7; for (const c of t) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; return (((h ^ (h >>> 11)) >>> 0) % 1000) / 1000; };
+  function matN(q, l, k) {   // → [modèle, longueur, couleurs de la région]
+    const L = q.lignes[l], id = k.split('|').slice(0, 3).join('|'), R = L.genre === 'ter' ? TERN[(q.regions || [])[l]] || TERN.fr : null, T = R ? R[(L.long.match(/^[KCP]/) || ['C'])[0]] : MATN[L.genre]; if (!T) return ['', 100, null];
+    const h = brasse(R && brasse(id) < 0.8 ? L.id : id), m = (T.find((x) => h < x[1]) || T[T.length - 1])[0]; return [m, MATL[m] || 100, R && R.c];
+  }
   // le milieu du train arrêté : au point de la gare, ou plus tôt si la voie finit là (gare en cul-de-sac)
   const arretN = (r, lg) => { const L = r.c[r.n - 1], h = Math.min(lg / 2 + 4, L / 2 - 1); return [Math.max(r.e0, h), Math.min(L - r.e1, L - h)]; };
   // Les heures d'une course : celles de l'horaire, avec le retard annoncé à chaque arrêt.
@@ -839,7 +861,7 @@ const RESEAU = (() => {
   /** Vue de loin : tous les trains du cadre, un point chacun [clé, longitude, latitude, ligne]. */
   async function pointsN({ date, t, cadre }) {
     await voies(); const [q, L] = await enRoute(date, t), O = [], [x0, y0, x1, y1] = cadre;
-    for (const [x, h] of L) { const e = etapeN(q, x, h); if (!e) continue; const [s] = q.motifs[x[0]], [l, , st] = q.suites[s], i = Math.max(1, e.quai && e.i ? e.i : e.i || 1), c = chemin(q, q.parc[s][i - 1], q.qg[st[i - 1]], q.qg[st[i]]); if (c.b[0] > x1 || c.b[2] < x0 || c.b[1] > y1 || c.b[3] < y0) continue; const [a, b] = arretN(c, lgN(q, l)), z = e.quai ? (e.i ? b : a) : a + (b - a) * part(c, (e.v - e.H.D[e.i - 1]) / (e.H.A[e.i] - e.H.D[e.i - 1] || 1))[0], p = surC(c, z); if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue; O.push([x[4], Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5, l, e.H.R ? Math.round(e.H.R.a[Math.max(1, e.i)] / 6) : 0]); }
+    for (const [x, h] of L) { const e = etapeN(q, x, h); if (!e) continue; const [s] = q.motifs[x[0]], [l, , st] = q.suites[s], i = Math.max(1, e.quai && e.i ? e.i : e.i || 1), c = chemin(q, q.parc[s][i - 1], q.qg[st[i - 1]], q.qg[st[i]]); if (c.b[0] > x1 || c.b[2] < x0 || c.b[1] > y1 || c.b[3] < y0) continue; const [a, b] = arretN(c, matN(q, l, x[4])[1]), z = e.quai ? (e.i ? b : a) : a + (b - a) * part(c, (e.v - e.H.D[e.i - 1]) / (e.H.A[e.i] - e.H.D[e.i - 1] || 1))[0], p = surC(c, z); if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue; O.push([x[4], Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5, l, e.H.R ? Math.round(e.H.R.a[Math.max(1, e.i)] / 6) : 0]); }
     return O;
   }
   /** De près : le bout de voie autour de chaque train du cadre, comme `trains`, avec son allure. */
@@ -847,9 +869,9 @@ const RESEAU = (() => {
     await voies(); const [q, L] = await enRoute(date, t), O = [], m0 = 0.012, x0 = cadre[0] - m0, y0 = cadre[1] - m0, x1 = cadre[2] + m0, y1 = cadre[3] + m0;
     for (const [x, h, dt] of L) {
       const e = etapeN(q, x, h); if (!e) continue; const [m, S, , num, k] = x, [s] = q.motifs[m], [l, , st] = q.suites[s], i = e.i, dep = e.quai && i < e.n - 1 && (i === 0 || e.v > (e.H.A[i] + e.H.D[i]) / 2), j = e.quai ? (dep ? i + 1 : i) : i, c = chemin(q, q.parc[s][j - 1], q.qg[st[j - 1]], q.qg[st[j]]); if (k !== cle && (c.b[0] > x1 || c.b[2] < x0 || c.b[1] > y1 || c.b[3] < y0)) continue;      // à quai : sur la voie d'arrivée, puis sur celle du départ
-      const lg = lgN(q, l), [a, b] = arretN(c, lg), T0 = e.quai ? 0 : e.H.D[i - 1], T1 = e.quai ? 1 : e.H.A[i], u = e.quai ? (dep ? 0 : 1) : (e.v - T0) / (T1 - T0 || 1), f = part(c, u), z = a + (b - a) * f[0], p = surC(c, z); if (k !== cle && (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1)) continue;
+      const [mat, lg, cou] = matN(q, l, k), [a, b] = arretN(c, lg), T0 = e.quai ? 0 : e.H.D[i - 1], T1 = e.quai ? 1 : e.H.A[i], u = e.quai ? (dep ? 0 : 1) : (e.v - T0) / (T1 - T0 || 1), f = part(c, u), z = a + (b - a) * f[0], p = surC(c, z); if (k !== cle && (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1)) continue;
       const vit = e.quai ? 0 : (f[1] * (b - a)) / ((T1 - T0) * 10 || 1), av = Math.max(400, vit * 34 + 260), c0 = Math.max(0, z - lg / 2 - 160 - vit * 6), c1 = Math.min(c.c[c.n - 1], z + lg / 2 + av), P = [], pose = (s) => { const w = surC(c, s); P.push([Math.round(w[0] * 1e7) / 1e7, Math.round(w[1] * 1e7) / 1e7]); return w[2]; }, ia = pose(c0) + 1; for (let w = ia; w < c.n && c.c[w] < c1 - 0.5; w++) if (c.c[w] > c0 + 0.5) P.push([Math.round(c.x[w] * 1e7) / 1e7, Math.round(c.y[w] * 1e7) / 1e7]); pose(c1);
-      O.push({ k, l, n: 1, sens: 0, c: P, s0: a - c0, s1: b - c0, L: c1 - c0, lg, a: e.quai, dep: dep ? 1 : 0, ga: q.qg[st[e.quai ? i : i - 1]], gb: q.qg[st[i]], t0: (e.quai ? S + (i ? e.H.A[i] : e.H.D[0] - 30) : S + T0) - dt, t1: (e.quai ? S + (i === e.n - 1 ? e.H.A[i] + 6 : e.H.D[i]) : S + T1) - dt, al: e.quai ? null : [c.T, c.V, c.D], g: q.gares[q.qg[st[i]]][0], h: S - dt + (e.quai ? e.H.D[i] : e.H.A[i]), t: q.gares[q.qg[st[e.n - 1]]][0], num, v: Math.round(vit * 3.6), ...(e.H.R ? { e: e.H.R.a[i] } : {}) }); if (O.length >= max) return { L: O, trop: true };
+      O.push({ k, l, n: 1, mat, ...(cou ? { cou } : {}), sens: 0, c: P, s0: a - c0, s1: b - c0, L: c1 - c0, lg, a: e.quai, dep: dep ? 1 : 0, ga: q.qg[st[e.quai ? i : i - 1]], gb: q.qg[st[i]], t0: (e.quai ? S + (i ? e.H.A[i] : e.H.D[0] - 30) : S + T0) - dt, t1: (e.quai ? S + (i === e.n - 1 ? e.H.A[i] + 6 : e.H.D[i]) : S + T1) - dt, al: e.quai ? null : [c.T, c.V, c.D], g: q.gares[q.qg[st[i]]][0], h: S - dt + (e.quai ? e.H.D[i] : e.H.A[i]), t: q.gares[q.qg[st[e.n - 1]]][0], num, v: Math.round(vit * 3.6), ...(e.H.R ? { e: e.H.R.a[i] } : {}) }); if (O.length >= max) return { L: O, trop: true };
     }
     return { L: O };
   }
@@ -1231,6 +1253,10 @@ const TRAFIC = (() => {
   const GENE = new Map(); function gene(cle, x0, y0, e, P) { if (P) GENE.set(cle, { x0, y0, P: P.map((v, i) => (i & 1 ? y0 + v : x0 + v * e)) }); else GENE.delete(cle); version++; }
   function encombre(x, y, fx, fy) { for (const g of GENE.values()) { if (Math.abs(g.x0 - x) > 262 || Math.abs(g.y0 - y) > 268) continue; for (let i = 0; i < g.P.length; i += 2) { const dx = g.P[i] - x, dy = g.P[i + 1] - y; if (dx < 4 && dx > -4 && dy < 4 && dy > -4 && Math.abs(dx * fx + dy * fy) < 2.9 && Math.abs(dx * fy - dy * fx) < 1.35) return true; } } return false; }
   function oublie(cle) { GENE.delete(cle); const T = CARR.get(cle); if (!T) return; for (const e of T) for (const n of [e.na, e.nb]) { n.E = n.E.filter((q) => q[0] !== e); if (!n.E.length) NO.delete(n.id); } CARR.delete(cle); version++; }
+  // Mètres jusqu'à la chaussée la plus proche (négatif : on est dessus).
+  function chaussee(x, y) {
+    let b = 99; for (const T of CARR.values()) for (const e of T) { const P = e.P, m = b + e.demi; if (Math.abs(P[0][0] - x) > e.L + m || Math.abs(P[0][1] - y) > e.L + m) continue; for (let i = 1; i < P.length; i++) { const ax = P[i - 1][0], ay = P[i - 1][1], dx = P[i][0] - ax, dy = P[i][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))), d = hyp(x - ax - dx * t, y - ay - dy * t) - e.demi; if (d < b) b = d; } } return b;
+  }
   // Une file de circulation : le tronçon décalé vers la droite. d : +1 dans le sens du tracé, −1 à contresens ; k : 0 = file de droite.
   function file(e, d, k) {
     const c = d + '_' + k; if (e.V[c]) return e.V[c]; const P = d > 0 ? e.P : [...e.P].reverse(), n = e.voies, off = e.sens ? ((n - 1) / 2 - k) * F : (n - 1 - k) * F + (e.large ? borne(1.05, e.large * 0.46, 1.75) : 1.6), Q = [];
@@ -1466,7 +1492,7 @@ const TRAFIC = (() => {
   }
 
   return {
-    rues, gene, oublie, couloirs, zebres, types(t) { T = t; IT = Object.fromEntries(t.map((q, i) => [q.nom, i])); }, noms: () => T.map((q) => q.nom), X, Y, lng: (x) => LNG0 + x / KX, lat: (y) => LAT0 + y / KY,
+    rues, gene, oublie, couloirs, zebres, chaussee, types(t) { T = t; IT = Object.fromEntries(t.map((q, i) => [q.nom, i])); }, noms: () => T.map((q) => q.nom), X, Y, lng: (x) => LNG0 + x / KX, lat: (y) => LAT0 + y / KY,
     // Avance d'un pas : centre et rayon regardés, heure de Dakar, nombre maximal de véhicules, test « à l'écran », bus et trains.
     avance(dt, o) {
       if (!T) return; cx = X(o.lng); cy = Y(o.lat); R = o.rayon; visible = o.visible; rames = o.rames || []; if (hyp(cx - zx, cy - zy) > 50 || vu !== version) environs();
@@ -2010,7 +2036,8 @@ void main() { float t = v_q.x, a;
 precision highp float; precision highp int;
 layout(location=0) in vec3 a_p; layout(location=1) in uint a_w; layout(location=2) in vec2 a_uv; layout(location=3) in vec3 a_n;
 layout(location=4) in vec4 i_a; layout(location=5) in vec4 i_b; layout(location=6) in vec4 i_c; layout(location=7) in vec4 i_d;
-uniform mat4 u_m; uniform vec4 u_axes; uniform vec3 u_roue; uniform float u_c; out vec2 v_uv; out vec3 v_n, v_w; flat out vec4 v_t, v_d; flat out float v_c;
+uniform mat4 u_m; uniform vec4 u_axes; uniform vec3 u_roue, u_cam; uniform float u_c; out vec2 v_uv; out vec3 v_n, v_w, v_p; flat out vec4 v_t, v_d; flat out vec3 v_l, v_k, v_o; flat out float v_c;
+vec3 paquet(float e) { return pow(vec3(floor(e / 65536.), floor(mod(e, 65536.) / 256.), mod(e, 256.)) / 255., vec3(2.2)); }
 void main() {   // modèle : x vers l'avant, y vers le haut, z vers la droite (millimètres)
   vec3 p = a_p * .001, n = a_n; bool rame = u_roue.z < -.5; v_c = rame ? float(a_w) : u_c;   // pour une rame, a_w est la feuille de couleurs
   if (rame) p.y += p.x * i_c.z;
@@ -2024,20 +2051,54 @@ void main() {   // modèle : x vers l'avant, y vers le haut, z vers la droite (m
   } else p.y += p.x * i_c.z;   // le nez plonge au freinage
   if (u_roue.z > .5) p.z += p.y * i_c.y * .55;   // la moto se penche dans le virage
   p.y *= i_c.w; vec2 d = vec2(i_a.w, -i_a.z); vec3 w = vec3(i_a.xy + i_a.zw * p.x + d * p.z, p.y); if (u_roue.z < -.5) w.z += i_c.y;   // rame sur son viaduc
-  v_n = vec3(i_a.zw * n.x + d * n.z, n.y); v_w = w; v_uv = a_uv; v_t = i_b; v_d = i_d; gl_Position = u_m * vec4(w, 1.);
+  v_l = rame ? paquet(i_d.y) : vec3(0.); v_k = rame && i_d.x > 1. ? paquet(i_d.x) : vec3(1.);   // train régional : sa deuxième couleur, et celle de sa caisse
+  v_p = a_p * .001; v_o = vec3(dot(u_cam.xy - i_a.xy, i_a.zw), u_cam.z - i_c.y, dot(u_cam.xy - i_a.xy, d));   // pour voir l'intérieur à travers les vitres
+  v_n = vec3(i_a.zw * n.x + d * n.z, n.y); v_w = w; v_uv = a_uv; v_t = i_b; v_d = rame && i_d.x > 1. ? vec4(0., i_d.yzw) : i_d; gl_Position = u_m * vec4(w, 1.);
 }`;
   const FVEH = `#version 300 es
-precision mediump float; precision mediump sampler2DArray; in vec2 v_uv; in vec3 v_n; in highp vec3 v_w; flat in vec4 v_t, v_d; flat in float v_c;
-uniform sampler2DArray u_img; uniform float u_nuit, u_pale, u_rail; uniform vec3 u_ciel, u_sol, u_soleil, u_dir, u_rue, u_brume; uniform highp vec3 u_cam; uniform highp vec2 u_voile; out vec4 o;
+precision mediump float; precision mediump sampler2DArray; in vec2 v_uv; in vec3 v_n; in highp vec3 v_w, v_p; flat in vec4 v_t, v_d; flat in vec3 v_l, v_k; flat in highp vec3 v_o; flat in float v_c;
+uniform sampler2DArray u_img; uniform float u_nuit, u_pale, u_rail; uniform vec3 u_ciel, u_sol, u_soleil, u_dir, u_rue, u_brume; uniform highp vec3 u_cam; uniform highp vec2 u_voile; uniform highp vec4 u_int, u_int2; uniform vec4 u_tissu; out vec4 o;
+highp float alea(highp vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+// L'intérieur vu à travers la vitre : plafond et ses lampes, sol, vitres d'en face, sièges, voyageurs, barres. On suit le regard dans une boîte.
+// u_int : sol, plafond, demi-largeur, écart entre deux rangs ; u_int2 : bouts de la voiture, plancher de l'étage (0 : un seul niveau), cabine ouverte sur la salle (bus)
+vec3 dedans(highp vec3 p, highp vec3 d, float nuit, float g, bool face) {
+  highp float y0 = u_int.x, y1 = u_int.y, w = u_int.z, pas = u_int.w, a0 = u_int2.x, a1 = u_int2.y; if (u_int2.z > 0.) { if (p.y > u_int2.z) y0 = u_int2.z; else y1 = u_int2.z - .10; }
+  p = clamp(p, vec3(a0, y0 + .01, -w), vec3(a1, y1 - .01, w)); d += vec3(1e-4) * (step(0., d) * 2. - 1.);
+  highp float tx = ((d.x > 0. ? a1 : a0) - p.x) / d.x, ty = ((d.y > 0. ? y1 : y0) - p.y) / d.y, tz = ((d.z > 0. ? w : -w) - p.z) / d.z, t = min(tx, min(ty, tz)); highp vec3 q = p + d * t; vec3 c; vec3 dehors = mix(u_ciel * .9 + u_soleil * .2, vec3(.012, .014, .020), nuit);
+  if (t >= ty) c = d.y > 0. ? mix(vec3(.66, .67, .66), vec3(1.9, 1.9, 1.8) * nuit + vec3(.8) * (1. - nuit), 1. - smoothstep(.05, .10, abs(abs(q.z) - w * .54))) : vec3(.115, .12, .13) * (.9 + .2 * step(.5, fract(q.x * 1.3)));
+  else if (t >= tz) { float h = q.y - y0; c = h > .78 && q.y < y1 - .34 && abs(fract(q.x / 1.5) - .5) < .47 ? dehors : vec3(.50, .52, .53) * (h < .10 ? .4 : 1.); } else c = vec3(.27, .29, .31);
+  highp float sx = d.x > 0. ? 1. : -1., k0 = floor(p.x / pas) + step(0., d.x);
+  for (int i = 0; i < 6; i++) {
+    highp float k = k0 + float(i) * sx, ts = (k * pas - p.x) / d.x; if (ts > t) break; highp vec3 r = p + d * ts; float a = abs(r.z) - .30, h = r.y - y0; if (a < 0. || r.x > a1 - u_int2.w || r.x < a0 + .4 || h > 1.5) continue; float larg = (w - .34) * .5, n = floor(a / larg); if (n > 1.) continue; float u = (fract(a / larg) - .5) * larg; highp float s = alea(vec2(k * 1.7 + n * 5.1 + (r.z > 0. ? 11.3 : 0.), g * 31.7 + y0 * 3.));
+    if (s < u_tissu.a) { float f = fract(s * 57.3); if (u * u * 1.25 + (h - 1.23) * (h - 1.23) < .0122) { c = h > 1.25 ? vec3(.035, .026, .020) : mix(vec3(.13, .070, .042), vec3(.46, .29, .20), f); t = ts; break; } if (h > .95 && h < 1.13 - 1.6 * u * u && abs(u) < .20) { c = mix(mix(vec3(.030, .036, .055), vec3(.16, .15, .14), f), vec3(.20, .035, .040), step(.86, f)); t = ts; break; } }
+    if (h > .40 && h < 1.03 - 3. * u * u && abs(u) < larg * .46) { c = u_tissu.rgb * (h > .93 ? .55 : 1.); t = ts; break; }
+  }
+  for (int i = 0; i < 3; i++) for (int j = 0; j < 2; j++) { highp vec2 b = vec2((k0 + (float(i) * 2. + .5) * sx) * pas, j == 0 ? -.33 : .33) - p.xz; highp float s = dot(b, d.xz) / dot(d.xz, d.xz); if (s > .05 && s < t && length(d.xz * s - b) < .018) { c = vec3(.62, .47, .06); t = s; } }
+  float lampe = nuit * 1.05 / (1. + .10 * t) + (1. - nuit) * .20 / (1. + .16 * t);
+  if (face) {   // le poste de conduite, dans l'ombre la nuit : tableau de bord, volant, conducteur ; la salle éclairée derrière lui
+    lampe *= mix(1., .10 + .90 * smoothstep(1.3, 3.4, a1 - q.x), nuit); highp float tb = (a1 - .55 - p.x) / d.x, tc = (a1 - 1.15 - p.x) / d.x, tp = (a1 - 1.55 - p.x) / d.x; highp vec3 r = p + d * tp;
+    if (tp > 0. && tp < t && r.z < -.12 && r.y < y0 + 1.75) { c = mix(c * .35, vec3(.05, .055, .06), .6); }
+    r = p + d * tc; if (tc > 0. && tc < t) { float u = r.z + .58, h = r.y - y0; if (u * u * 1.2 + (h - 1.42) * (h - 1.42) < .0135) { c = h > 1.45 ? vec3(.03, .024, .02) : vec3(.20, .12, .08); lampe = nuit * .28 + (1. - nuit) * .22; } else if (h < 1.28 - 1.1 * u * u && h > .5 && abs(u) < .25) { c = vec3(.035, .045, .075); lampe = nuit * .28 + (1. - nuit) * .22; } }
+    r = p + d * tb; if (tb > 0. && r.y < y0 + .86 + .05 * step(r.z, -.1)) { c = vec3(.028, .03, .034); lampe = nuit * .5 + (1. - nuit) * .3; if (r.z < -.35 && r.z > -.80 && r.y > y0 + .76) c += vec3(.10, .16, .20) * nuit; }
+  }
+  return min(c * lampe, vec3(1.2)) * vec3(.80, .86, .83);
+}
 void main() {
-  vec4 t = texture(u_img, vec3(v_uv, v_c)); float mx = max(t.r, max(t.g, t.b)), mn = min(t.r, min(t.g, t.b)), carros = u_rail > .5 && v_c > .5 ? 1. : step(v_uv.y, .8125);
+  vec4 t = texture(u_img, vec3(v_uv, v_c)); bool region = u_rail > 1.5;
+  if (region) { float a = clamp(min(t.r, t.b) - t.g, 0., 1.), b = max(0., clamp(min(t.g, t.b) - t.r, 0., 1.) - .06) / .94; t.rgb = max(vec3(0.), t.rgb + a * (v_t.rgb - vec3(1., 0., 1.)) + b * (v_l - vec3(0., 1., 1.))); }   // les couleurs de la région prennent la place du magenta et du cyan
+  float mx = max(t.r, max(t.g, t.b)), mn = min(t.r, min(t.g, t.b)), carros = u_rail > .5 && v_c > .5 ? 1. : step(v_uv.y, .8125);
   float peint = carros * (1. - smoothstep(.05, .16, mx - mn)) * smoothstep(.12, .34, mn) * (1. - smoothstep(.1, .3, t.a));   // la peinture blanche prend la couleur de la voiture
-  vec3 a = t.rgb * mix(vec3(1.), v_t.rgb, peint), n = normalize(gl_FrontFacing ? v_n : -v_n), e = normalize(u_cam - v_w), r = reflect(-e, n);
+  vec3 a = t.rgb * mix(vec3(1.), region ? v_k : u_rail > .5 ? vec3(1.) : v_t.rgb, peint), n = normalize(gl_FrontFacing ? v_n : -v_n), e = normalize(u_cam - v_w), r = reflect(-e, n);
   vec3 l = mix(u_sol, u_ciel, n.z * .5 + .5) + u_soleil * max(dot(n, u_dir), 0.) * v_t.a + u_rue * v_d.w * (.6 + .6 * max(n.z, 0.));
   float lisse = .12 + .88 * carros, f = (.035 + .55 * pow(1. - max(dot(n, e), 0.), 4.)) * lisse;
   vec3 c = a * l * (1. - f * .6) + mix(u_sol * .8, u_ciel * 1.2 + u_soleil * .25 * v_t.a, smoothstep(-.12, .45, r.z)) * f + u_soleil * 1.3 * v_t.a * lisse * pow(max(dot(r, u_dir), 0.), 70.);   // le ciel et le soleil se reflètent dans la tôle et les vitres
   float rouge = step(.1, t.r - t.g) * step(t.g, .35), allume = t.a * (rouge > .5 ? max(v_d.z * .55, v_d.x * 1.5) : v_d.z * (t.b > .3 ? 1.9 : 1.1)); c += allume * (rouge > .5 ? vec3(1., .07, .04) : t.rgb * vec3(1.15, 1.05, .85));
-  if (u_rail > .5 && t.r < .5) c += t.a * v_d.z * vec3(1., .84, .58) * .85;   // fenêtres d'une rame, la nuit
+  if (u_int.w > 0.) {
+    bool vitre = v_c < .5 && v_uv.x < .249 && v_uv.y < .187, pare = v_c > .5 && t.a > .06 && t.a < .32 && t.r < .5; highp vec3 px = fwidth(v_p);
+    if (vitre || pare) { float pres = 1. - smoothstep(.045, .10, max(px.y, max(px.x, px.z) * .32)), nuit = v_d.z > .5 ? 1. : 0., teinte_ = region ? .37 : v_t.r; highp vec3 vers = normalize(v_p - v_o);
+      vec3 moy = mix(mix(vec3(.040, .046, .050), u_tissu.rgb * .16, .4), mix(vec3(.16, .165, .15) + u_tissu.rgb * .34, vec3(.42, .40, .35), smoothstep(-.42, .02, float(vers.y))), nuit) * (pare ? .32 : 1.), i = pres > 0. && (vitre || u_int2.w > .5) ? mix(moy, dedans(v_p, vers, nuit, teinte_, pare), pres) : moy;
+      c = i * (1. - f) + mix(u_sol * .8, u_ciel * 1.2 + u_soleil * .25 * v_t.a, smoothstep(-.12, .45, r.z)) * (f + .02) + u_soleil * 1.3 * v_t.a * pow(max(dot(r, u_dir), 0.), 70.); }
+  } else if (u_rail > .5 && t.r < .5) c += t.a * v_d.z * vec3(1., .84, .58) * .85;   // fenêtres d'une rame, la nuit
   c = mix(c, vec3(dot(c, vec3(.33))) * .5 + .42 * (1. - .8 * u_nuit), u_pale);
   highp float d = distance(v_w, u_cam); float b = 1. - exp(-max(0., (d - u_voile.x) / u_voile.y) * 6.); b = min(1., b * b * b); o = vec4(mix(pow(clamp(c, 0., 1.), vec3(1. / 2.2)), u_brume, b), 1.);
 }`;
@@ -2070,12 +2131,17 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
   }
   // Les rames (scripts/vehicules/rames.py) : leur palette et leurs faces, leurs voitures, et la composition de chaque ligne.
   let RV = [], SERIES = {};
+  // L'intérieur de chaque voiture, vu par ses vitres : sol, plafond, écart entre deux rangs, plancher de l'étage, couleur des sièges, cabine ouverte (bus)
+  const DEDANS = [[/^(gx|ur|bb|man|aptis|midi)/, [0.36, 2.66, 0.86, 0, [0.030, 0.055, 0.150], 1]], [/^car$/, [0.95, 2.70, 0.82, 0, [0.045, 0.050, 0.120], 1]], [/^m[fp]\d/, [0.98, 3.10, 1.02, 0, [0.020, 0.110, 0.120], 0]],
+    [/^(t\d|dualis|lohr)/, [0.36, 2.92, 0.86, 0, [0.040, 0.060, 0.130], 0]], [/^(mi09|mi2n|rerng|z20500|z2n|regio-|omneo-)/, [0.52, 4.02, 0.92, 2.28, [0.040, 0.060, 0.170], 0]], [/^(tgvd|ouigo|lyria)-[er]/, [0.52, 4.06, 0.98, 2.44, [0.060, 0.045, 0.080], 0]], [/^(mi84|z50000|regiolis|agc|x73)/, [0.98, 2.98, 0.92, 0, [0.035, 0.060, 0.170], 0]], [/^(tgvr|pbka|ave)-[er]|^(ice|e320|fr1000)/, [1.00, 2.95, 1.0, 0, [0.060, 0.045, 0.080], 0]], [/^(corail|nuit)-v/, [1.12, 3.20, 0.96, 0, [0.050, 0.070, 0.150], 0]]];
+  const interieurDe = (h) => { const d = DEDANS.find(([r]) => r.test(h.nom)); if (!d) return null; const [y0, y1, pas, et, tissu, cab] = d[1]; return { a: [y0, Math.min(y1, h.h - 0.12), h.l - 0.09, pas], b: [h.L[0] + 0.06, h.L[1] - 0.10, et, cab ? 1.9 : 0], tissu }; };
+  function pieceDe(h) { const d = h.int; if (!d) { gl.uniform4f(Uv.u_int, 0, 0, 0, 0); return; } gl.uniform4f(Uv.u_int, ...d.a); gl.uniform4f(Uv.u_int2, ...d.b); const H = heure, occ = H >= 7 && H < 9.5 || H >= 16.5 && H < 19.5 ? 0.78 : H >= 22 || H < 6 ? 0.30 : 0.5; gl.uniform4f(Uv.u_tissu, ...d.tissu, occ); }
   function chargeRames({ bin, img }) {
-    const n = new DataView(bin).getUint32(0, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, n))), t0 = 4 + n, tx = pileTex(img, 4); RV = J.voitures; RV.forEach((h) => {
+    const n = new DataView(bin).getUint32(0, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 4, n))), t0 = 4 + n, tx = pileTex(img, 4); RV = RV.concat(J.voitures); J.voitures.forEach((h) => {
       h.vao = gl.createVertexArray(); const vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindVertexArray(h.vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(bin, t0 + h.o, h.s * 16), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(bin, t0 + h.o + h.s * 16, (h.i + h.j) * 2), gl.STATIC_DRAW);
       for (let k = 0; k < 8; k++) gl.enableVertexAttribArray(k); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 16, 0); gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_BYTE, 16, 6); gl.vertexAttribPointer(2, 2, gl.UNSIGNED_SHORT, true, 16, 8); gl.vertexAttribPointer(3, 3, gl.BYTE, true, 16, 12); for (let k = 4; k < 8; k++) gl.vertexAttribDivisor(k, 1);
-      Object.assign(h, { tx, i0: 0, rail: true, axes: [0, 0, 0], r: 0.4, ombre: [h.L[0], h.L[1], h.l - 0.06, h.h, 0, 0, 0] }); });
-    gl.bindVertexArray(null); SERIES = J.series; map.triggerRepaint();
+      Object.assign(h, { tx, i0: 0, rail: true, int: interieurDe(h), axes: [0, 0, 0], r: 0.4, ombre: [h.L[0], h.L[1], h.l - 0.06, h.h, 0, 0, 0] }); });
+    gl.bindVertexArray(null); SERIES = { ...SERIES, ...J.series, melange: { ...SERIES.melange, ...J.series.melange } }; map.triggerRepaint();
   }
   // Soleil et lampadaires à l'endroit de la voiture : elle s'assombrit à l'ombre des immeubles, et s'éclaire sous les lampes.
   function eclairage(v, lo, la) {
@@ -2092,7 +2158,7 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
   let railVus = null; const BLANC = [1, 1, 1];
   function ajouteRames(z, cam) {
     if (!railVus || !RV.length || z < ZV) return; const c = map.getCenter(), kx = KX(c.lat), cx = (cam.lng - c.lng) * kx, cy = (cam.lat - c.lat) * KY, H = map.getCanvas().clientHeight || 800, e = lisse(ZV, ZV + 0.3, z), vue = (x, y, h, g) => { const w = MV[3] * x + MV[7] * y + MV[11] * h + MV[15]; return w > 0 && Math.abs(MV[0] * x + MV[4] * y + MV[8] * h + MV[12]) < w * g && Math.abs(MV[1] * x + MV[5] * y + MV[9] * h + MV[13]) < w * g; };
-    for (const q of railVus(c)) { const t = RV.findIndex((h) => h.nom === q.nom); if (t < 0) continue; const lx = (q.lng - c.lng) * kx, ly = (q.lat - c.lat) * KY, dist = Math.hypot(lx - cx, ly - cy, cam.z - q.alt); if (dist > 2.6 * H || !vue(lx, ly, q.alt, 1.25)) continue; const v = { t: 1000 + t, type: RV[t], lx, ly, fx: q.fx, fy: q.fy, dist, loin: dist > H * 0.9 ? 1 : 0, f0: e, f: 1, col: BLANC, braq: q.alt, tang: q.pente, roul: q.roul || 0, rail: 1, alt: q.alt, queue: q.queue, cache: q.cache, dest: q.dest, clig: q.clig || 0, frein: q.frein || 0, id: q.id || 0, v: 1, bus: q.bus, avant: q.avant, arriere: q.arriere, num: q.num, coul: q.coul, encre: q.encre }; eclairage(v, q.lng, q.lat); if (q.alt > 3) v.so = 0.92; VUS.push(v); }
+    for (const q of railVus(c)) { const t = RV.findIndex((h) => h.nom === q.nom); if (t < 0) continue; const lx = (q.lng - c.lng) * kx, ly = (q.lat - c.lat) * KY, dist = Math.hypot(lx - cx, ly - cy, cam.z - q.alt); if (dist > 2.6 * H || !vue(lx, ly, q.alt, 1.25)) continue; const v = { t: 1000 + t, type: RV[t], lx, ly, fx: q.fx, fy: q.fy, dist, loin: dist > H * 0.9 ? 1 : 0, f0: e, f: 1, col: q.col || [q.g || 0.5, 1, 1], braq: q.alt, tang: q.pente, roul: q.roul || 0, rail: 1, alt: q.alt, queue: q.queue, cache: q.cache, dest: q.dest, clig: q.clig || 0, frein: q.frein || 0, id: q.id || 0, v: 1, bus: q.bus, avant: q.avant, arriere: q.arriere, num: q.num, coul: q.coul, encre: q.encre }; eclairage(v, q.lng, q.lat); if (q.alt > 3) v.so = 0.92; VUS.push(v); }
     VUS.sort((a, b) => a.t - b.t || a.loin - b.loin); NV = VUS.length;
   }
   // là où la rue s'ouvre sur le métro, ni voiture ni passant ne flotte dans le vide : 1 sur la chaussée, 0 au-dessus des voies
@@ -2137,7 +2203,7 @@ precision mediump float; in vec2 v_q; flat in vec4 v_t; out vec4 o; void main() 
     for (const q of ouvertes) if (q[7] > 0.05) { const s = Math.sin(q[2]), co = Math.cos(q[2]), e = (q[3] ? 1.30 : 1.43) * q[5]; G.push((q[0] - c.lng) * kx + s * q[4] + co * e, (q[1] - c.lat) * KY + co * q[4] - s * e, q[3] ? 2.93 : 2.81, 0.30, 1, 0.42, 0.10, q[7]); }
     if (NV) { gl.useProgram(pveh); gl.uniformMatrix4fv(Uv.u_m, false, MV); gl.activeTexture(gl.TEXTURE0); let tx = null; gl.uniform1i(Uv.u_img, 0); for (const k of ['ciel', 'sol', 'soleil', 'dir', 'rue']) gl.uniform3fv(Uv['u_' + k], lum[k]); gl.uniform1f(Uv.u_nuit, nuit); gl.uniform1f(Uv.u_pale, pale); gl.uniform3fv(Uv.u_brume, brume); gl.uniform2f(Uv.u_voile, (voile[0] + d0) / ouv, (voile[1] - voile[0]) / ouv); gl.uniform3f(Uv.u_cam, cx, cy, cam.z);
     gl.disable(gl.BLEND); gl.depthMask(true); gl.bindBuffer(gl.ARRAY_BUFFER, bins); gl.bufferData(gl.ARRAY_BUFFER, D, gl.DYNAMIC_DRAW); let i = 0;
-    while (i < NV) { const h = VUS[i].type, l = VUS[i].loin; let n = i; while (n < NV && VUS[n].type === h && VUS[n].loin === l) n++; if (tx !== (h.tx || vehi.tex)) gl.bindTexture(gl.TEXTURE_2D_ARRAY, tx = h.tx || vehi.tex); gl.bindVertexArray(h.vao); for (let k = 0; k < 4; k++) gl.vertexAttribPointer(4 + k, 4, gl.FLOAT, false, 64, i * 64 + k * 16); gl.uniform1f(Uv.u_c, h.i0); gl.uniform4f(Uv.u_axes, h.axes[0], h.axes[1], h.axes[2] || 0, 0); gl.uniform3f(Uv.u_roue, h.r, h.l - 0.2, h.rail ? -1 : h.l < 0.5 ? 1 : 0); gl.uniform1f(Uv.u_rail, h.rail ? 1 : 0); gl.drawElementsInstanced(gl.TRIANGLES, l ? h.j : h.i, gl.UNSIGNED_SHORT, l ? h.i * 2 : 0, n - i); tri += ((l ? h.j : h.i) / 3) * (n - i); i = n; } }
+    while (i < NV) { const h = VUS[i].type, l = VUS[i].loin; let n = i; while (n < NV && VUS[n].type === h && VUS[n].loin === l) n++; if (tx !== (h.tx || vehi.tex)) gl.bindTexture(gl.TEXTURE_2D_ARRAY, tx = h.tx || vehi.tex); gl.bindVertexArray(h.vao); for (let k = 0; k < 4; k++) gl.vertexAttribPointer(4 + k, 4, gl.FLOAT, false, 64, i * 64 + k * 16); gl.uniform1f(Uv.u_c, h.i0); gl.uniform4f(Uv.u_axes, h.axes[0], h.axes[1], h.axes[2] || 0, 0); gl.uniform3f(Uv.u_roue, h.r, h.l - 0.2, h.rail ? -1 : h.l < 0.5 ? 1 : 0); gl.uniform1f(Uv.u_rail, h.rail ? (h.liv ? 2 : 1) : 0); pieceDe(h); gl.drawElementsInstanced(gl.TRIANGLES, l ? h.j : h.i, gl.UNSIGNED_SHORT, l ? h.i * 2 : 0, n - i); tri += ((l ? h.j : h.i) / 3) * (n - i); i = n; } }
     if (FRANCE && NV) ECRITS.dessine([...VUS.filter((v) => v.rail && !v.bus && v.dist < 260).map(ECRITS.front).filter(Boolean), ...VUS.filter((v) => v.bus && v.dist < 190).sort((a, b) => a.dist - b.dist).slice(0, 12).flatMap(ECRITS.bus)], MV, cx, cy);
     if (G.length) { halos(G); gl.disable(gl.BLEND); gl.depthMask(true); }
     gl.bindVertexArray(null); return tri;
@@ -2269,7 +2335,7 @@ precision highp float; const vec2 K[4] = vec2[4](vec2(0., 0.), vec2(1., 0.), vec
 void main() { vec2 k = K[gl_VertexID]; v_k = k; v_l = (u_case.xy + .5 + k * (u_case.zw - 1.)) / u_atlas; gl_Position = u_m * vec4(mix(u_boite.xy, u_boite.zw, k), .02, 1.); }`;
   const FMSO = `#version 300 es
 precision mediump float; in highp vec2 v_l, v_k; uniform sampler2D u_lum; uniform vec3 u_projo; uniform float u_ombre, u_nuit; out vec4 o;
-void main() { vec3 q = texture(u_lum, v_l).rgb; vec2 m = min(v_k, 1. - v_k) * 14.; float b = clamp(min(m.x, m.y), 0., 1.), a = max((1. - q.g) * u_ombre, (1. - smoothstep(.45, .97, q.r)) * .42) * b; o = vec4(u_projo * q.b * q.b * 1.5 * u_nuit * b, a); }`;
+void main() { vec3 q = texture(u_lum, v_l).rgb; vec2 m = min(v_k, 1. - v_k) * 14.; float b = clamp(min(m.x, m.y), 0., 1.), a = max((1. - q.g) * u_ombre, (1. - smoothstep(.45, .97, q.r)) * .42) * b; float p = q.b * q.b * 1.5; o = vec4(u_projo * p / (1. + 2.2 * p) * u_nuit * b, a); }`;
   // Le phare des Mamelles, la nuit : deux faisceaux opposés qui tournent, un éclat toutes les cinq secondes.
   const VFAI = `#version 300 es
 precision highp float; const vec2 K[4] = vec2[4](vec2(0., -1.), vec2(1., -1.), vec2(0., 1.), vec2(1., 1.)); uniform mat4 u_m; uniform vec3 u_o, u_d, u_cam; uniform float u_l; out vec2 v_q;
@@ -2332,7 +2398,7 @@ void main() { float y = 1. - v_q.y * v_q.y, a = u_a * pow(1. - v_q.x, 1.5) * y *
   let gl = null, prog, progA = null, UA = {}, psol, tex = null, vide = null, U = {}, W = {}, travail = null, IDX = null, base = '', actif = true, reperes = true, eco = false, voulus = new Map(), file = [], occupe = 0, lum = LUM.day, lumNom = 'day', heure = 21, cible = null, pale = 0, tMaj = 0, mesure = null, pret = false;
   // Allègement tout seul : si le téléphone peine (moins de 37 images par seconde pendant quelques secondes), la ville se
   // dessine moins loin et avec moins de détails. 0 : tout ; 1 : moins loin ; 2 : sans détails (aussi en mode économie).
-  let niveau = 0, cumul = 0, nb = 0, depuis = 0; const q = () => (eco ? 2 : niveau), LOIN = [1250, 900, 680], PRES = [300, 200, 170];
+  let niveau = 0, cumul = 0, nb = 0, depuis = 0; const q = () => (eco ? 2 : Math.max(niveau, FRUGAL)), LOIN = [1250, 900, 680], PRES = [300, 200, 170];
   function rythme(dt) { const n = performance.now(); if (!tex || !mesure || dt > 250 || attente.length || file.length) { cumul = nb = 0; depuis = n; return; } if (n - depuis < 4000) return; cumul += dt; if (++nb < 180) return; const m = cumul / nb; cumul = nb = 0; if (m > 27 && niveau < 2) { niveau++; depuis = n; maj(true); } }
   const T = new Map();   // carreau → { complet, n, vao, vbo, ibo, sol, t0 }
   const KX = (la) => 111320 * Math.cos((la * Math.PI) / 180), KY = 110574;
@@ -2341,21 +2407,39 @@ void main() { float y = 1. - v_q.y * v_q.y, a = u_a * pow(1. - v_q.x, 1.5) * y *
 
   // ---------- images : la couleur et, dans la transparence, ce qui s'allume la nuit ----------
   const pixels = async (url) => { const b = await (await fetch(url)).blob(), im = await createImageBitmap(b), c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); im.close && im.close(); return g.getImageData(0, 0, c.width, c.height); };
+  // Les mêmes images, déjà compressées pour la carte graphique (scripts/carte/astc.py) : dix fois moins de mémoire. Tous les iPhone savent les lire.
+  // Avant de s'y fier, un essai : une petite image d'une seule couleur, lue puis relue, doit ressortir juste ; sinon on garde les images ordinaires.
+  let astc; function lisible() {
+    if (astc !== undefined) return astc; astc = null; if (window.SANS_ASTC) return null; try {
+      const g = document.createElement('canvas').getContext('webgl2'), x = g && g.getExtension('WEBGL_compressed_texture_astc'); if (!x || !gl || !gl.getExtension('WEBGL_compressed_texture_astc')) return null; const F = x.COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR, B = [0xfc, 0xfd, 255, 255, 255, 255, 255, 255, 255, 255, 0x80, 0x80, 0, 0, 255, 255], D = new Uint8Array(128); for (let i = 0; i < 128; i++) D[i] = B[i % 16];
+      const t = g.createTexture(); g.bindTexture(g.TEXTURE_2D_ARRAY, t); g.texStorage3D(g.TEXTURE_2D_ARRAY, 1, F, 12, 12, 2); g.compressedTexSubImage3D(g.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 12, 12, 2, F, D); g.texParameteri(g.TEXTURE_2D_ARRAY, g.TEXTURE_MIN_FILTER, g.NEAREST); const p = g.createProgram(); for (const [k, s] of [[g.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); }'], [g.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; precision mediump sampler2DArray; uniform sampler2DArray u; out vec4 o; void main() { o = texture(u, vec3(.5, .5, 1.)); }']]) { const h = g.createShader(k); g.shaderSource(h, s); g.compileShader(h); g.attachShader(p, h); } g.linkProgram(p); g.useProgram(p); g.viewport(0, 0, 1, 1); g.drawArrays(g.TRIANGLES, 0, 3); const o = new Uint8Array(4); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, o);
+      if (!g.getError() && o[0] > 250 && Math.abs(o[1] - 55) < 5 && o[2] < 4) astc = gl.getExtension('WEBGL_compressed_texture_astc'); const f = g.getExtension('WEBGL_lose_context'); if (f) f.loseContext();
+    } catch (_) {} return astc;
+  }
+  async function compresse(adr) {
+    if (!lisible() || typeof DecompressionStream === 'undefined') return null; try { const r = await fetch(adr); if (!r.ok) return null; const b = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), v = new DataView(b); if (v.getUint32(0) !== 0x41535431) return null; const n = v.getUint32(4, true), H = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 8, n))); return { ...H, bloc: H.b, b, o: 8 + n }; } catch (_) { return null; }
+  }
   async function images(url) {
     const pile = async (nom, w, h, droit) => {   // image et masque → couches de w × h
+      if (FRANCE) { const z = await compresse(url(nom + '.astc.gz')); if (z) return z; }
       const [a, m] = [await pixels(url(nom + '.jpg')), await pixels(url(nom + '-n.jpg'))], nx = a.width / w, ny = a.height / h, o = new Uint8Array(a.width * a.height * 4), s = new Uint32Array(a.data.buffer), k = m.data, d = new Uint32Array(o.buffer); let i = 0;
       for (let q = 0; q < nx * ny; q++) { const x0 = (q % nx) * w, y0 = ((q / nx) | 0) * h; for (let q2 = h - 1; q2 >= 0; q2--) { const y = droit ? h - 1 - q2 : q2; let j = (y0 + y) * a.width + x0; for (let x = 0; x < w; x++, j++) d[i++] = (s[j] & 0xffffff) | (k[j * 4] << 24); } }   // rangées du bas vers le haut
       return { o, w, h, n: nx * ny };
     };
     const murs = FRANCE ? await pile('france-murs', 1024, 512) : await pile('ville-murs', 1024, 128); await new Promise((r) => setTimeout(r, 30)); const bout = await pile(FRANCE ? 'france-boutiques' : 'ville-boutiques', 256, 256);
-    setTimeout(async () => { try { const im = await pile(FRANCE ? 'france-sols' : 'ville-sols', 512, 512), D = new Uint8Array(im.o.buffer), M = []; for (let c = 0, e = im.w * im.h * 4; c < im.n; c++) for (let k = 0; k < 3; k++) { let t = 0, n = 0; for (let i = c * e + k; i < (c + 1) * e; i += 148) { t += Math.pow(D[i] / 255, 2.2); n++; } M.push(t / n); } pretS = { img: im, moy: M, bruit: await pixels(url('ville-bruit.jpg')) }; map.triggerRepaint(); } catch (e) { console.log('[sol]', e); } }, 60);
+    setTimeout(async () => { try { const im = await pile(FRANCE ? 'france-sols' : 'ville-sols', 512, 512), D = im.moy ? null : new Uint8Array(im.o.buffer), M = im.moy ? im.moy.flat() : []; if (D) for (let c = 0, e = im.w * im.h * 4; c < im.n; c++) for (let k = 0; k < 3; k++) { let t = 0, n = 0; for (let i = c * e + k; i < (c + 1) * e; i += 148) { t += Math.pow(D[i] / 255, 2.2); n++; } M.push(t / n); } pretS = { img: im, moy: M, bruit: await pixels(url('ville-bruit.jpg')) }; map.triggerRepaint(); } catch (e) { console.log('[sol]', e); } }, 60);
     // les voitures se préparent ensuite, sans faire attendre les bâtiments
     const NM = FRANCE ? 'france-monuments' : 'ville-monuments'; setTimeout(async () => { try { let mb = await (await fetch(url(NM + '.bin'))).arrayBuffer(); const u = new Uint8Array(mb, 0, 2); if (u[0] === 0x1f && u[1] === 0x8b) mb = await new Response(new Blob([mb]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); pretM = { bin: mb, img: await pile(NM, 512, 512), lum: await pixels(url(NM + '-l.png')) }; map.triggerRepaint(); } catch (e) { console.log('[monuments]', e); }
-      try { const bin = await (await fetch(url((FRANCE ? 'france' : 'ville') + '-vehicules.bin'))).arrayBuffer(); pretV = { bin, img: await pile((FRANCE ? 'france' : 'ville') + '-vehicules', 512, 512, true) }; map.triggerRepaint(); if (FRANCE) { const r = await fetch(url('france-rames.bin.gz')); pretR = { bin: await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), img: await pile('france-rames', 512, 512, true) }; map.triggerRepaint(); } const g = await (await fetch(url('ville-gens.bin'))).arrayBuffer(); pretG = { bin: g, img: await pile('ville-portes', 256, 384, true) }; map.triggerRepaint(); } catch (e) { console.log('[voitures]', e); } }, 400);
+      try { const bin = await (await fetch(url((FRANCE ? 'france' : 'ville') + '-vehicules.bin'))).arrayBuffer(); pretV = { bin, img: await pile((FRANCE ? 'france' : 'ville') + '-vehicules', 512, 512, true) }; map.triggerRepaint(); if (FRANCE) { lotN = async () => { const r = await fetch(url('france-grandes.bin.gz')); pretN = { bin: await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), img: await pile('france-grandes', 512, 512, true) }; map.triggerRepaint(); }; const r = await fetch(url('france-rames.bin.gz')); pretR = { bin: await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), img: await pile('france-rames', 512, 512, true) }; map.triggerRepaint(); } const g = await (await fetch(url('ville-gens.bin'))).arrayBuffer(); pretG = { bin: g, img: await pile('ville-portes', 256, 384, true) }; map.triggerRepaint(); } catch (e) { console.log('[voitures]', e); } }, 400);
     return { murs, bout };
   }
-  let pretV = null, pretS = null, pretR = null;
-  function pileTex({ o, w, h, n }, an) { const x = gl.getExtension('EXT_texture_filter_anisotropic'), t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.SRGB8_ALPHA8, w, h, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, o); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR); if (x) gl.texParameterf(gl.TEXTURE_2D_ARRAY, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(an, gl.getParameter(x.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); return t; }
+  let pretV = null, pretS = null, pretR = null, pretN = null, lotN = null, lotVu = false;   // lotN : les trains de toute la France (scripts/vehicules/rames_nat.py), lus quand il en passe un
+  function pileTex(im, an) {
+    const { o, w, h, n } = im, x = gl.getExtension('EXT_texture_filter_anisotropic'), t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    if (im.bloc) { const F = astc[`COMPRESSED_SRGB8_ALPHA8_ASTC_${im.bloc}x${im.bloc}_KHR`], N = im.l[0] / Math.ceil(w / im.bloc) / Math.ceil(h / im.bloc) / 16; gl.texStorage3D(gl.TEXTURE_2D_ARRAY, im.m, F, w, h, N); let p = o; for (let i = 0; i < im.m; i++) { gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, i, 0, 0, 0, Math.max(1, w >> i), Math.max(1, h >> i), N, F, new Uint8Array(im.b, p, im.l[i])); p += im.l[i]; } }
+    else { gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.SRGB8_ALPHA8, w, h, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, o); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); }
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR); if (x) gl.texParameterf(gl.TEXTURE_2D_ARRAY, x.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(an, gl.getParameter(x.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); return t;
+  }
   function charge(im) {
     tex = { murs: pileTex(im.murs, 4), bout: pileTex(im.bout, 4) }; vide = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, vide); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, 1, 1, 0, gl.RG, gl.UNSIGNED_BYTE, new Uint8Array([0, 60])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   }
@@ -2377,6 +2461,8 @@ void main() { float y = 1. - v_q.y * v_q.y, a = u_a * pow(1. - v_q.x, 1.5) * y *
   const pompe = () => { while (occupe < 1 && file.length) { const k = file.shift(), v = voulus.get(k); if (!v || demandes.has(k)) continue; occupe++; demandes.set(k, v.complet); travail.postMessage({ cle: k, complet: v.complet, est: est(IDX.lon0 + (+k.split('_')[0] + 0.5) * IDX.step), vide: vides(k), url: base + k + '.bin.gz?v=6' }); } };
   const est = (lo) => (FRANCE ? 0 : Math.max(0, Math.min(1, (lo + 17.36) / 0.16)));   // 0 sur la presqu'île, 1 vers Rufisque et Diamniadio : terre plus rouge, plus d'herbe
   // Carreaux utiles : autour de ce qu'on regarde, et plus loin seulement dans l'axe de la caméra.
+  const BUDGET = [80e6, 56e6, 36e6], poids = () => { let s = 0; for (const t of T.values()) s += t.oct; return s; };   // ce que les quartiers peuvent prendre à la carte graphique (un quartier détaillé : 10 Mo)
+  let allege = new Set();
   function maj(force) {
     if (!IDX || !travail || !map) return; const now = performance.now(); if (!force && now - tMaj < 200) return; tMaj = now;
     const z = map.getZoom(), S = IDX.step, c = map.getCenter(), kx = KX(c.lat), v = new Map();
@@ -2386,12 +2472,14 @@ void main() { float y = 1. - v_q.y * v_q.y, a = u_a * pow(1. - v_q.x, 1.5) * y *
       for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) {
         const k = i + '_' + j; if (!IDX.set.has(k)) continue; const x = (IDX.lon0 + (i + 0.5) * S - c.lng) * kx, y = (IDX.lat0 + (j + 0.5) * IDX.pas - c.lat) * KY, d = Math.hypot(Math.max(0, Math.abs(x) - 245), Math.max(0, Math.abs(y) - 250));
         const av = (x * dx + y * dy) / dd, tr = Math.abs(x * dy - y * dx) / dd; if (d > r0 && !(av > 0 && av < loin && tr < 330 + av * 0.42)) continue;
-        const deja = T.get(k); v.set(k, { d, complet: d < pres || (!!deja && deja.complet && d < pres + 260) });
+        const deja = T.get(k); v.set(k, { d, complet: d < pres || (!!deja && deja.complet && d < pres + 140) });
       }
     }
-    voulus = v; const garde = [34, 24, 14][q()];
-    if (T.size > garde || !v.size) for (const [k] of [...T].filter(([k]) => !v.has(k)).slice(0, v.size ? T.size - garde : 99)) if (v.size || z < Z0 - 1.5 || !actif) jette(k);
-    file = [...v].filter(([k, w]) => { const t = T.get(k); return !demandes.has(k) && (!t || (w.complet && !t.complet)); }).sort((a, b) => a[1].d - b[1].d || 0).map(([k]) => k); pompe();
+    voulus = v; const garde = [34, 24, 14][q()], max = BUDGET[q()]; let p = poids();
+    // on rend d'abord les quartiers qu'on ne regarde plus, du plus loin au plus proche ; puis les détails de ceux qu'on ne voit plus que de loin
+    if (T.size > garde || !v.size || p > max) { const loin_ = (k) => { const [i, j] = k.split('_').map(Number); return Math.hypot((IDX.lon0 + (i + 0.5) * S - c.lng) * kx, (IDX.lat0 + (j + 0.5) * IDX.pas - c.lat) * KY); }; for (const k of [...T.keys()].filter((k) => !v.has(k)).sort((a, b) => loin_(b) - loin_(a))) { if (v.size && T.size <= garde && p <= max) break; if (v.size || z < Z0 - 1.5 || !actif) { p -= T.get(k).oct; jette(k); } } }
+    allege = new Set(); if (p > max) for (const [k, w] of [...v].sort((a, b) => b[1].d - a[1].d)) { const t = T.get(k); if (p <= max) break; if (t && t.complet && !w.complet) { allege.add(k); p -= t.oct * 0.9; } }
+    file = [...v].filter(([k, w]) => { const t = T.get(k); return !demandes.has(k) && (!t || (w.complet && !t.complet) || allege.has(k)); }).sort((a, b) => a[1].d - b[1].d || 0).map(([k]) => k); pompe();
   }
   const Z0 = 15;   // la ville apparaît à partir de ce zoom
   let fc = null; const position = () => { const p = map.getFreeCameraOptions().position; return { lng: p.x * 360 - 180, lat: (360 / Math.PI) * Math.atan(Math.exp((180 - p.y * 360) * Math.PI / 180)) - 90, z: p.z * 40075016.7 * Math.cos(map.getCenter().lat * Math.PI / 180) }; };
@@ -2427,6 +2515,7 @@ void main() { float y = 1. - v_q.y * v_q.y, a = u_a * pow(1. - v_q.x, 1.5) * y *
   function render(_, m) {
     if (pretV && tex) { chargeVehicules(pretV); pretV = null; }
     if (pretR && tex) { chargeRames(pretR); pretR = null; }
+    if (pretN && RV.length) { chargeRames(pretN); pretN = null; }
     if (pretG && tex) { chargeGens(pretG); pretG = null; }
     if (pretM && tex) { chargeMonuments(pretM); pretM = null; }
     { const z = map.getZoom(), la = map.getCenter().lat; if (actif && tex && T.size) { prepareVehicules(m, z, position(), (512 * Math.pow(2, z)) / (40075016.7 * Math.cos((la * Math.PI) / 180))); ajouteRames(z, position()); } else { VUS = []; NV = 0; if (FRANCE && actif && tex && railVus && RV.length && z >= ZV) { const c = map.getCenter(); MV.set(matrice(m, c.lng, c.lat)); ajouteRames(z, position()); } } if (actif && z > ZG) prepareGens(m, z, position()); else LG = []; if ((ouvertes.length || LG.length) && !NV) { const c = map.getCenter(); MV.set(matrice(m, c.lng, c.lat)); } }
@@ -2449,7 +2538,7 @@ void main() { float y = 1. - v_q.y * v_q.y, a = u_a * pow(1. - v_q.x, 1.5) * y *
     ombresVehicules();
     // bâtiments, du plus proche au plus lointain ; les arbres et le mobilier en détail ont un budget, au-delà ils s'allègent
     let reste = 330e3;
-    gl.disable(gl.BLEND); gl.depthMask(true); gl.useProgram(prog); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex.murs); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex.bout);
+    gl.disable(gl.BLEND); gl.depthMask(true); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW); gl.useProgram(prog); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex.murs); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex.bout);
     // réglages communs au dessin plein et au dessin ajouré
     const regles = (V) => { gl.uniform1i(V.u_murs, 0); gl.uniform1i(V.u_bout, 1); gl.uniform1i(V.u_i, 2); for (const k of ['ciel', 'sol', 'soleil', 'dir', 'rue']) gl.uniform3fv(V['u_' + k], lum[k]); gl.uniform1f(V.u_nuit, n); gl.uniform1f(V.u_allume, heure >= 18 && heure < 23 ? 0.62 : heure >= 23 || heure < 1 ? 0.36 : heure < 5 ? 0.12 : 0.3); gl.uniform1f(V.u_pale, Math.max(pale, 0.86 * fk)); gl.uniform1f(V.u_plafond, cible ? cible.h : 60); gl.uniform2fv(V.u_portee, portee); gl.uniform3fv(V.u_brume, brume); gl.uniform2f(V.u_voile, (voile[0] + d0) / ouv, (voile[1] - voile[0]) / ouv); };
     const place = (V, q) => { gl.uniformMatrix4fv(V.u_m, false, q.m); gl.uniform3f(V.u_cam, q.cx, q.cy, cam.z); gl.uniform1f(V.u_pousse, pousse * q.p); if (cible) gl.uniform4f(V.u_cible, (cible.ll[0] - q.lo) * q.kx, (cible.ll[1] - q.la) * KY, cible.z, cible.r); else gl.uniform4f(V.u_cible, 0, 0, 0, 0); if (n > 0.01) gl.bindTexture(gl.TEXTURE_2D, q.t.sol || vide); };
@@ -2457,8 +2546,11 @@ void main() { float y = 1. - v_q.y * v_q.y, a = u_a * pow(1. - v_q.x, 1.5) * y *
     for (const q of L) {
       const { t } = q, dt = Math.hypot(q.d, cam.z), cote = t.complet && q.d < PRES[qual], near = cote && dt < 640, moyen = (cote || (FRANCE && t.complet)) && !near && qual < 2 && dt < 1250, [F, R, N, D, E = 0] = t.n, plein = fk < 0.6 && (!E || (dt < 300 && reste > 0 && ((reste -= D / 3), true)));   // vu de très haut, les détails ne servent à rien ; entre les deux, on garde les arbres et les toits
       place(U, q); if (t.n[5] && near && qual < 2 && plein) AJ.push(q);
-      gl.bindVertexArray(t.vao); const [a, b] = near && qual < 2 && plein ? [F, R + N + D] : near ? [F, R + N] : [0, F + R]; gl.drawElements(gl.TRIANGLES, b, gl.UNSIGNED_INT, a * 4); tri += b / 3; detail[0] += near ? 0 : F / 3; detail[1] += R / 3; detail[2] += near ? N / 3 : 0; detail[3] += near && qual < 2 && plein ? D / 3 : 0; detail[4] += E && (moyen || (near && qual < 2 && !plein)) ? E / 3 : moyen ? D / 3 : 0; if (E && fk < 0.6 && (moyen || (near && qual < 2 && !plein))) { gl.drawElements(gl.TRIANGLES, E, gl.UNSIGNED_INT, (F + R + N + D) * 4); tri += E / 3; } else if (moyen && fk < 0.6) { gl.drawElements(gl.TRIANGLES, D, gl.UNSIGNED_INT, (F + R + N) * 4); tri += D / 3; }
+      gl.bindVertexArray(t.vao); const [a, b] = near && qual < 2 && plein ? [F, R + N + D] : near ? [F, R + N] : [0, F + R]; tri += b / 3;
+      // En France, l'envers d'une façade ne se dessine pas : une caméra qui entre dans un immeuble voit la rue, pas des murs retournés. (Sauf quand la ville s'abaisse : les murs mitoyens manquent, et l'immeuble d'à côté paraîtrait creux.)
+      if (FRANCE && !cible) { const des = (o, k) => k && gl.drawElements(gl.TRIANGLES, k, gl.UNSIGNED_INT, o * 4); gl.enable(gl.CULL_FACE); near ? des(F + R, N) : des(0, F); gl.disable(gl.CULL_FACE); des(F, R); if (near && qual < 2 && plein) des(F + R + N, D); } else gl.drawElements(gl.TRIANGLES, b, gl.UNSIGNED_INT, a * 4); detail[0] += near ? 0 : F / 3; detail[1] += R / 3; detail[2] += near ? N / 3 : 0; detail[3] += near && qual < 2 && plein ? D / 3 : 0; detail[4] += E && (moyen || (near && qual < 2 && !plein)) ? E / 3 : moyen ? D / 3 : 0; if (E && fk < 0.6 && (moyen || (near && qual < 2 && !plein))) { gl.drawElements(gl.TRIANGLES, E, gl.UNSIGNED_INT, (F + R + N + D) * 4); tri += E / 3; } else if (moyen && fk < 0.6) { gl.drawElements(gl.TRIANGLES, D, gl.UNSIGNED_INT, (F + R + N) * 4); tri += D / 3; }
     }
+    gl.frontFace(gl.CCW);
     if (AJ.length && progA) {   // grilles, enseignes et escaliers du métro
       gl.useProgram(progA); regles(UA); gl.uniform1f(UA.u_feu, (performance.now() / 1000) % 5200); gl.activeTexture(gl.TEXTURE2); for (const q of AJ) { const [F, R, N, D, E, A] = q.t.n; place(UA, q); gl.bindVertexArray(q.t.vao); gl.drawElements(gl.TRIANGLES, A, gl.UNSIGNED_INT, (F + R + N + D + E) * 4); tri += A / 3; }
     }
@@ -2603,7 +2695,7 @@ precision mediump float; in vec2 v_q; flat in vec2 v_t; out vec4 o; void main() 
       const k = Math.min(1, 2 / (gl.drawingBufferWidth / (map.getCanvas().clientWidth || 1))) * [1, 0.85, 0.7][q()], w = Math.max(2, Math.round(gl.drawingBufferWidth * k)), h = Math.max(2, Math.round(gl.drawingBufferHeight * k)); if (fbo && taille[0] === w && taille[1] === h) return; taille = [w, h];
       if (fbo) { gl.deleteFramebuffer(fbo.f); gl.deleteTexture(tex_); if (fbo.z) gl.deleteRenderbuffer(fbo.z); if (ms) { gl.deleteFramebuffer(ms.f); gl.deleteRenderbuffer(ms.c); gl.deleteRenderbuffer(ms.z); ms = null; } }
       tex_ = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex_); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
-      const n = q() === 0 ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0) : 0; fbo = { f: gl.createFramebuffer() }; gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex_, 0);
+      const n = q() === 0 && !FRUGAL ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0) : 0; fbo = { f: gl.createFramebuffer() }; gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex_, 0);
       const prof = (s) => { const z = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, z); s ? gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s, gl.DEPTH_COMPONENT24, w, h) : gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, z); return z; };
       if (n > 1) { ms = { f: gl.createFramebuffer(), c: gl.createRenderbuffer() }; gl.bindFramebuffer(gl.FRAMEBUFFER, ms.f); gl.bindRenderbuffer(gl.RENDERBUFFER, ms.c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.RGBA8, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, ms.c); ms.z = prof(n); } else fbo.z = prof(0);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('image du sous-sol refusée');
@@ -2618,15 +2710,17 @@ precision mediump float; in vec2 v_q; flat in vec2 v_t; out vec4 o; void main() 
     function choisis(c, cam, fd) {
       const R = 520 + 700 * fd, P_ = Math.ceil(R / 500) + 1;
       const i0 = Math.floor((c.lng - IX.lon0) / IX.step), j0 = Math.floor((c.lat - IX.lat0) / IX.pas), L = []; for (let i = i0 - P_; i <= i0 + P_; i++) for (let j = j0 - P_; j <= j0 + P_; j++) { const k = i + '_' + j; if (!SET.has(k)) continue; const lo = IX.lon0 + (i + 0.5) * IX.step, la = IX.lat0 + (j + 0.5) * IX.pas, kx = KX(la), d = Math.hypot(Math.max(0, Math.abs((lo - c.lng) * kx) - 250), Math.max(0, Math.abs((la - c.lat) * KY) - 250)); if (d < R) L.push({ k, lo, la, kx, d }); }
-      L.sort((a, b) => a.d - b.d); const T_ = []; for (const t of L) { const v = GL.get(t.k); if (v) { if (v.n) T_.push(Object.assign(t, { v })); } else if (!dem.has(t.k) && dem.size < (fd > 0.5 ? 6 : 3) && (t.d < 260 || !L.some((o) => o.d < 260 && !GL.has(o.k)))) prend(t.k); }
+      L.sort((a, b) => a.d - b.d); const T_ = []; for (const t of L) { const v = GL.get(t.k); if (v) { v.vu = performance.now(); if (v.n) T_.push(Object.assign(t, { v })); } else if (!dem.has(t.k) && dem.size < (fd > 0.5 ? 6 : 3) && (t.d < 260 || !L.some((o) => o.d < 260 && !GL.has(o.k)))) prend(t.k); }
       if (GL.size > 70) for (const [k, v] of GL) if (GL.size > 48 && !L.some((t) => t.k === k)) { if (v.n) { gl.deleteVertexArray(v.vao); gl.deleteBuffer(v.vb); gl.deleteBuffer(v.ib); } GL.delete(k); } return T_;
     }
     // ---------- une image ----------
     const clarte = { ciel: [0.36, 0.355, 0.345], sol: [0.13, 0.128, 0.122], soleil: [0, 0, 0], dir: [0, 0, 1], rue: [0.34, 0.325, 0.29] };
+    // l'image du sous-sol pèse lourd : on la rend quand on ne regarde plus le métro
+    let servi = 0; function rend() { if (!fbo) return; gl.deleteFramebuffer(fbo.f); gl.deleteTexture(tex_); if (fbo.z) gl.deleteRenderbuffer(fbo.z); if (ms) { gl.deleteFramebuffer(ms.f); gl.deleteRenderbuffer(ms.c); gl.deleteRenderbuffer(ms.z); } fbo = ms = tex_ = null; taille = [0, 0]; }
     function avant(_, m) {
-      vu = 0; ouvF = []; if (mort || !IX || !gl || !actif || voulu === false) return; const z = map.getZoom(), fd = animeFond(); if (z < (fd > 0 ? ZF : ZS)) return; const c = map.getCenter(), cam = position(), f = Math.max(lisse(ZS, ZS + 0.7, z), fd * lisse(ZF, ZF + 0.4, z)) * (1 - pale * 0.85); if (f < 0.02) return; const T_ = choisis(c, cam, fd), S = donne ? donne(c, z) : null; if (!T_.length && !(S && S.rames.length)) return;
+      vu = 0; ouvF = []; if (fbo && performance.now() - servi > 15000) rend(); if (mort || !IX || !gl || !actif || voulu === false) return; const z = map.getZoom(), fd = animeFond(); if (z < (fd > 0 ? ZF : ZS)) return; const c = map.getCenter(), cam = position(), f = Math.max(lisse(ZS, ZS + 0.7, z), fd * lisse(ZF, ZF + 0.4, z)) * (1 - pale * 0.85); if (f < 0.02) return; const T_ = choisis(c, cam, fd), S = donne ? donne(c, z) : null; if (!T_.length && !(S && S.rames.length)) return;
       { const but = S && S.ferme && fd < 0.02 ? 0 : 1, n = performance.now(); ouvK += (but - ouvK) * Math.min(1, (n - ouvT) / 240); ouvT = n; if (Math.abs(but - ouvK) < 0.015) ouvK = but; else map.triggerRepaint(); if (ouvK < 0.02) return; }   // la rue se referme en douceur
-      if (!P.m) programmes(); toile(); const kx = KX(c.lat), cx = (cam.lng - c.lng) * kx, cy = (cam.lat - c.lat) * KY, H = map.getCanvas().clientHeight || 800, eloin = [430 + 620 * fd, 560 + 700 * fd];
+      if (!P.m) programmes(); toile(); servi = performance.now(); const kx = KX(c.lat), cx = (cam.lng - c.lng) * kx, cy = (cam.lat - c.lat) * KY, H = map.getCanvas().clientHeight || 800, eloin = [430 + 620 * fd, 560 + 700 * fd];
       gl.bindFramebuffer(gl.FRAMEBUFFER, ms ? ms.f : fbo.f); gl.viewport(0, 0, taille[0], taille[1]); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.depthRange(0, 1); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       let tri = 0; const fen = S ? S.fen : []; ouvF = S && ouvK > 0.4 ? fen.concat(S.halls) : [];
       gl.useProgram(P.m); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CW); gl.uniform4fv(W_.u_teintes, IX.teintes); gl.uniform1f(W_.u_tun, Math.max(force, fd)); gl.uniform1f(W_.u_h, 1); gl.uniform1f(W_.u_plan, fd * (1 - lisse(16.5, 17.5, z))); gl.uniform2fv(W_.u_loin, eloin);
@@ -2643,9 +2737,9 @@ precision mediump float; in vec2 v_q; flat in vec2 v_t; out vec4 o; void main() 
     }
     function rames_(R, c, kx, cx, cy, cam, H) {
       const L = []; for (const r of R) { const t = RV.findIndex((h) => h.nom === r.nom); if (t < 0) continue; const lx = (r.lng - c.lng) * kx, ly = (r.lat - c.lat) * KY, dist = Math.hypot(lx - cx, ly - cy, cam.z - r.alt), w = MV[3] * lx + MV[7] * ly + MV[11] * r.alt + MV[15]; if (dist > (2.2 + 2.4 * fondK) * H || w <= 0 || Math.abs(MV[0] * lx + MV[4] * ly + MV[8] * r.alt + MV[12]) > w * 1.3 || Math.abs(MV[1] * lx + MV[5] * ly + MV[9] * r.alt + MV[13]) > w * 1.3) continue; L.push({ ...r, t, type: RV[t], lx, ly, dist, loin: dist > H * 0.75 ? 1 : 0 }); }
-      if (!L.length) return 0; L.sort((a, b) => a.t - b.t || a.loin - b.loin); const N = L.length, D = new Float32Array(N * 16); L.forEach((v, i) => D.set([v.lx, v.ly, v.fx, v.fy, 1, 1, 1, 0, v.roul || 0, v.alt, v.pente || 0, 1, 0, 0, 1, v.lampe], i * 16));
+      if (!L.length) return 0; L.sort((a, b) => a.t - b.t || a.loin - b.loin); const N = L.length, D = new Float32Array(N * 16); L.forEach((v, i) => D.set([v.lx, v.ly, v.fx, v.fy, v.g || 0.5, 1, 1, 0, v.roul || 0, v.alt, v.pente || 0, 1, 0, 0, 1, v.lampe], i * 16));
       gl.useProgram(pveh); gl.uniformMatrix4fv(Uv.u_m, false, MV); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, RV[0].tx); gl.uniform1i(Uv.u_img, 0); for (const k of ['ciel', 'sol', 'soleil', 'dir', 'rue']) gl.uniform3fv(Uv['u_' + k], clarte[k]); gl.uniform1f(Uv.u_nuit, 1); gl.uniform1f(Uv.u_pale, 0); gl.uniform3f(Uv.u_brume, 0, 0, 0); gl.uniform2f(Uv.u_voile, 1e6, 1); gl.uniform3f(Uv.u_cam, cx, cy, cam.z); gl.uniform1f(Uv.u_rail, 1); gl.bindBuffer(gl.ARRAY_BUFFER, br); gl.bufferData(gl.ARRAY_BUFFER, D, gl.DYNAMIC_DRAW); let i = 0;
-      while (i < N) { const h = L[i].type, l = L[i].loin; let n = i; while (n < N && L[n].type === h && L[n].loin === l) n++; gl.bindVertexArray(h.vao); for (let k = 0; k < 4; k++) gl.vertexAttribPointer(4 + k, 4, gl.FLOAT, false, 64, i * 64 + k * 16); gl.uniform1f(Uv.u_c, 0); gl.uniform4f(Uv.u_axes, 0, 0, 0, 0); gl.uniform3f(Uv.u_roue, h.r, h.l - 0.2, -1); gl.drawElementsInstanced(gl.TRIANGLES, l ? h.j : h.i, gl.UNSIGNED_SHORT, l ? h.i * 2 : 0, n - i); i = n; }
+      while (i < N) { const h = L[i].type, l = L[i].loin; let n = i; while (n < N && L[n].type === h && L[n].loin === l) n++; gl.bindVertexArray(h.vao); for (let k = 0; k < 4; k++) gl.vertexAttribPointer(4 + k, 4, gl.FLOAT, false, 64, i * 64 + k * 16); gl.uniform1f(Uv.u_c, 0); pieceDe(h); gl.uniform4f(Uv.u_axes, 0, 0, 0, 0); gl.uniform3f(Uv.u_roue, h.r, h.l - 0.2, -1); gl.drawElementsInstanced(gl.TRIANGLES, l ? h.j : h.i, gl.UNSIGNED_SHORT, l ? h.i * 2 : 0, n - i); i = n; }
       // phares et feux arrière
       const G = []; for (const v of L) { const t = v.type; if (t.feux[0] < -50 || v.cache || v.dist > 420) continue; const [xa, y] = t.feux, k = ((cx - v.lx) * v.fx + (cy - v.ly) * v.fy) / v.dist; if (k > 0) for (const e of [t.ec, -t.ec]) G.push(v.lx + v.fx * (xa + 0.03) + v.fy * e, v.ly + v.fy * (xa + 0.03) - v.fx * e, y + v.alt, (v.queue ? 0.34 : 0.5) * Math.max(1, v.dist / 90), ...(v.queue ? [1, 0.10, 0.06] : [1, 0.94, 0.80]), Math.pow(k, 1.3) * (v.queue ? 0.8 : 1.1)); }
       ECRITS.dessine(L.filter((v) => v.dist < 260).map(ECRITS.front).filter(Boolean), MV, cx, cy); gl.enable(gl.DEPTH_TEST);
@@ -2669,12 +2763,17 @@ precision mediump float; in vec2 v_q; flat in vec2 v_t; out vec4 o; void main() 
     return {
       couche: { id: 'ville-sous', type: 'custom', renderingMode: '2d', slot: 'middle', onAdd(_, g) { gl = g; }, prerender(g, m) { try { avant(g, m); } catch (e) { vu = 0; gl.bindFramebuffer(gl.FRAMEBUFFER, null); erreur(e); } }, render() { try { dessine(); } catch (e) { erreur(e); } } },
       // j : sous.json ; teintes : couleur et genre de chaque ligne ; f : ce qui roule et ce qui s'ouvre, donné par carte/france.js
+      libere() { rend(); for (const [k, v] of GL) if (performance.now() - (v.vu || 0) > 4000) { if (v.n) { gl.deleteVertexArray(v.vao); gl.deleteBuffer(v.vb); gl.deleteBuffer(v.ib); } GL.delete(k); } },
       demarre(adresse, j, teintes, f) { if (typeof DecompressionStream === 'undefined') return; base_ = adresse; J = j; SET = new Set(j.carreaux.split(' ')); const T_ = new Float32Array(256).fill(0.5); teintes.forEach(([h, g], i) => { if (i < 64) T_.set([...lin(h), g], i * 4); }); IX = { lon0: 2.2, lat0: 48.795, step: 0.0068, pas: 0.0045, teintes: T_ }; donne = f; map.triggerRepaint(); },
       tout(x) { force = x; map.triggerRepaint(); }, dessus() { try { dessine(true); } catch (e) { erreur(e); } }, regle(on) { voulu = on; map.triggerRepaint(); }, fenetres: () => ouvF, etat: () => ({ ...compte, vu, mort }), ZS,
     };
   })();
   return {
     couche, coucheSol, coucheVoies, sous: SOUS, maj, rythme, solActif,
+    /** Le téléphone manque de mémoire (ou l'appli passe derrière une autre) : on ne garde que ce qui est à l'écran. */
+    libere(tout) { if (!gl) return; for (const k of [...T.keys()]) { const w = voulus.get(k), t = T.get(k); if (!w || (tout && t.complet && !w.complet)) jette(k); } SOUS.libere(); if (map) map.triggerRepaint(); },
+    /** Un train national passe : on va chercher les modèles des grandes lignes. */
+    grandes() { if (lotN && !lotVu) { lotVu = true; lotN().catch((e) => { lotVu = false; console.log('[grandes lignes]', e); }); } },
     // Démarre la ville : `src` est le code du worker, `url` donne l'adresse d'un fichier (images et carreaux).
     async demarre(src, url) {
       if (typeof DecompressionStream === 'undefined' || typeof createImageBitmap === 'undefined') return;   // vieux téléphone : la carte reste sans bâtiments
@@ -2725,8 +2824,11 @@ precision mediump float; in vec2 v_q; flat in vec2 v_t; out vec4 o; void main() 
 /*@FIN-VILLE@*/
 const night = () => ['night', 'dusk'].includes(map.getConfigProperty ? map.getConfigProperty('basemap', 'lightPreset') : '');
 const preset = (h) => (h < 6 || h >= 20 ? 'night' : h < 7.5 ? 'dawn' : h >= 18.5 ? 'dusk' : 'day');
+// La carte repart après un arrêt (src/carte/Carte.tsx) : même endroit, et plus sobre à chaque arrêt.
+const REPRISE = window.REPRISE || null, FRUGAL = Math.min(2, REPRISE ? REPRISE.n || 0 : 0);
 const map = new mapboxgl.Map({
-  container: 'map', language: 'fr', style: 'mapbox://styles/mapbox/standard', center: REPERE.centre, zoom: REPERE.zoom, pitch: 0, bearing: 0,
+  container: 'map', language: 'fr', style: 'mapbox://styles/mapbox/standard', maxTileCacheSize: 6,   // peu de carreaux gardés hors de l'écran : la mémoire du téléphone est comptée
+  ...(REPRISE && REPRISE.c ? { center: REPRISE.c, zoom: REPRISE.z, pitch: REPRISE.p, bearing: REPRISE.b } : { center: REPERE.centre, zoom: REPERE.zoom, pitch: 0, bearing: 0 }),
   config: { basemap: { lightPreset: preset(dakarHour()), showPointOfInterestLabels: false, showTransitLabels: false, show3dObjects: DAKAR, show3dBuildings: false } },
   attributionControl: { compact: true, customAttribution: '© Overture Maps Foundation' }, pitchWithRotate: true, maxPitch: 80,
 });
@@ -2884,7 +2986,7 @@ const RAIL = (() => {
         let A = enBas ? poseB(r.l, ax, ay, ux, uy, r.x) : null, B = A && poseB(r.l, bx, by, ux, uy, r.x);
         if (A && B && (A[2] + B[2]) / 2 < -0.6) {
           const L = Math.hypot(A[0] - B[0], A[1] - B[1]) || 1; if (L < pv * 0.8) continue; const fx = (A[0] - B[0]) / L, fy = (A[1] - B[1]) / L, x = (A[0] + B[0]) / 2, y = (A[1] + B[1]) / 2, alt = (A[2] + B[2]) / 2 - 0.1, e0 = Math.abs(s - r.s0 - (r.e0 || 0)), e1 = Math.abs(s - r.s1 - (r.e1 || 0)), dem = r.lg / 2; r.bas++; PX.push([BAS.lo0 + x / KX, BAS.la0 + y / KY]);
-          const v = { lng: BAS.lo0 + x / KX, lat: BAS.la0 + y / KY, fx: fx * sens, fy: fy * sens, alt, pente: ((A[2] - B[2]) / L) * sens, nom, queue: queue || (sens < 0 && i > 0), cache: i > 0 && !queue, roul: s / 0.42, l: r.l, dest: r.t, lampe: 0.32 + 0.78 * lisse(dem + 12, dem - 6, Math.min(e0, e1)) }; rames.push(v); if (i === n >> 1) r.ecart = [v.lng - p0[0], v.lat - p0[1], alt];
+          const v = { lng: BAS.lo0 + x / KX, lat: BAS.la0 + y / KY, fx: fx * sens, fy: fy * sens, alt, pente: ((A[2] - B[2]) / L) * sens, nom, queue: queue || (sens < 0 && i > 0), cache: i > 0 && !queue, roul: s / 0.42, l: r.l, g: graine(r, i), dest: r.t, lampe: 0.32 + 0.78 * lisse(dem + 12, dem - 6, Math.min(e0, e1)) }; rames.push(v); if (i === n >> 1) r.ecart = [v.lng - p0[0], v.lat - p0[1], alt];
           if (ouv && ouv.o > 0.01) { const V = S.vt, q = quai.reduce((o, w) => (w.ux * fx + w.uy * fy > 0.4 && (!o || Math.hypot(w.x - x, w.y - y) < Math.hypot(o.x - x, o.y - y)) ? w : o), null); if (q && V) for (const d of S.p[nom] || []) portes.push({ lng: v.lng + (v.fx * d) / KX, lat: v.lat + (v.fy * d) / KY, fx: v.fx, fy: v.fy, alt: alt + V[3], cote: q.cote * sens * V[1], o: ouv.o, l: V[0], h: V[2], coul: V[4] }); }
           continue;
         }
@@ -2892,7 +2994,7 @@ const RAIL = (() => {
         if (!A || !B) { if (!r.x) continue; A = [ax, ay, A0 ? A0[2] : 0]; B = [bx, by, B0 ? B0[2] : 0]; }   // hors de la ville en volume : droit sur son chemin
         const L = Math.hypot(A[0] - B[0], A[1] - B[1]) || 1, zz = (A[2] + B[2]) / 2; if (zz < -0.6 || L < pv * 0.8) continue; const fx = (A[0] - B[0]) / L, fy = (A[1] - B[1]) / L; r.vol++;
         if (ouT && ouT.o > 0.004) { const x = (A[0] + B[0]) / 2, y = (A[1] + B[1]) / 2; if (!coteT) { const q = quaiTram(x, y, fx, fy, 70); coteT = q ? q.s : 1; } for (const d of S.p[nom] || []) PAIR.push([SURF.lo0 + x / KX, SURF.la0 + y / KY, Math.atan2(fx, fy), 1, d * sens, coteT, ouT.o, ouT.lampe]); }
-        air.push({ lng: SURF.lo0 + (A[0] + B[0]) / 2 / KX, lat: SURF.la0 + (A[1] + B[1]) / 2 / KY, fx: fx * sens, fy: fy * sens, alt: Math.max(0.04, zz - (fam === 'metro' ? 0.42 : 0)), pente: ((A[2] - B[2]) / L) * sens, nom, queue: queue || (sens < 0 && i > 0), cache: i > 0 && !queue, roul: s / 0.42, l: r.l, dest: r.t }); if (i === n >> 1) { const v = air[air.length - 1]; r.ecart = [v.lng - p0[0], v.lat - p0[1], v.alt]; }
+        air.push({ lng: SURF.lo0 + (A[0] + B[0]) / 2 / KX, lat: SURF.la0 + (A[1] + B[1]) / 2 / KY, fx: fx * sens, fy: fy * sens, alt: Math.max(0.04, zz - (fam === 'metro' ? 0.42 : 0)), pente: ((A[2] - B[2]) / L) * sens, nom, queue: queue || (sens < 0 && i > 0), cache: i > 0 && !queue, roul: s / 0.42, l: r.l, g: graine(r, i), dest: r.t }); if (i === n >> 1) { const v = air[air.length - 1]; r.ecart = [v.lng - p0[0], v.lat - p0[1], v.alt]; }
       }
       if (PX.length > 1 && !intacte) { const w = RAILS(mode), u = PX.length >> 1; fen.push([...PX[0], ...PX[u], r.l, w]); if (u < PX.length - 1) fen.push([...PX[u], ...PX[PX.length - 1], r.l, w]); }
     }
@@ -2900,15 +3002,16 @@ const RAIL = (() => {
   }
   // Un train national : sur sa voie, au mètre près ; dans Paris, calé sur les rails que dessine le sol de la ville.
   function grandTrain(r, t, c, k, air) {
-    const L = D.lignes[r.l], S = VILLE.serie('gl|' + L.genre); if (!S) return;   // sans modèle à lui, il reste vu de dessus
-    const m = ou(r, t), p0 = point(r, m), kx = 111320 * Math.cos((c.lat * Math.PI) / 180); if (Math.hypot((p0[0] - c.lng) * kx, (p0[1] - c.lat) * KY) > k + r.lg / 2) return; const n = S.v.length;
+    const S = VILLE.serie(r.mat); if (!S) { VILLE.grandes(); return; } if (r.cou && !r.teinte) { const lin = (i) => [16, 8, 0].map((d) => Math.pow(((r.cou[i] >> d) & 255) / 255, 2.2)); r.teinte = [lin(0), r.cou[1], r.cou[2] && /^(agc|x73)/.test(r.mat) ? r.cou[2] : 0]; } const m = ou(r, t), p0 = point(r, m), kx = 111320 * Math.cos((c.lat * Math.PI) / 180); if (Math.hypot((p0[0] - c.lng) * kx, (p0[1] - c.lat) * KY) > k + r.lg / 2) return; const n = S.v.length;
     for (let i = 0; i < n; i++) {
       const [nom, xv, sens] = S.v[i], pv = S.pv[nom] || 8, s = m + xv; if (s + pv > r.L || s - pv < 0) continue; const a = point(r, s + pv), b = point(r, s - pv), ax = (a[0] - c.lng) * kx, ay = (a[1] - c.lat) * KY, bx = (b[0] - c.lng) * kx, by = (b[1] - c.lat) * KY, l = Math.hypot(ax - bx, ay - by); if (l < 0.6) continue; let fx = (ax - bx) / l, fy = (ay - by) / l, lng = c.lng + (ax + bx) / 2 / kx, lat = c.lat + (ay + by) / 2 / KY, alt = 0.05, pente = 0; const queue = i === n - 1;
       if (SURF && VILLE.couvre(lng, lat)) { const A = pose3('train', (a[0] - SURF.lo0) * KX, (a[1] - SURF.la0) * KY, fx, fy), B = pose3('train', (b[0] - SURF.lo0) * KX, (b[1] - SURF.la0) * KY, fx, fy); if (A && B) { const q = Math.hypot(A[0] - B[0], A[1] - B[1]) || 1; if (q > pv) { if ((A[2] + B[2]) / 2 < -0.6) continue; fx = (A[0] - B[0]) / q; fy = (A[1] - B[1]) / q; lng = SURF.lo0 + (A[0] + B[0]) / 2 / KX; lat = SURF.la0 + (A[1] + B[1]) / 2 / KY; alt = Math.max(0.04, (A[2] + B[2]) / 2); pente = ((A[2] - B[2]) / q) * sens; } } }
       else if (VF) { const X_ = (p) => (p[0] - VF.lng) * VF.kx, Y_ = (p) => (p[1] - VF.lat) * KY, A = surRail(X_(a), Y_(a), fx, fy, 5), B = A && surRail(X_(b), Y_(b), fx, fy, 5), q = B ? Math.hypot(A[0] - B[0], A[1] - B[1]) : 0; if (q > pv) { fx = (A[0] - B[0]) / q; fy = (A[1] - B[1]) / q; lng = VF.lng + (A[0] + B[0]) / 2 / VF.kx; lat = VF.lat + (A[1] + B[1]) / 2 / KY; } }
-      r.vol++; air.push({ lng, lat, fx: fx * sens, fy: fy * sens, alt, pente, nom, queue: queue || (sens < 0 && i > 0), cache: i > 0 && !queue, roul: s / 0.42, l: r.l, dest: r.t }); if (i === n >> 1) r.ecart = [lng - p0[0], lat - p0[1], alt];
+      r.vol++; air.push({ lng, lat, fx: fx * sens, fy: fy * sens, alt, pente, nom, queue: queue || (sens < 0 && i > 0), cache: i > 0 && !queue, roul: s / 0.42, l: r.l, g: graine(r, i), dest: r.t, ...(r.teinte ? { col: r.teinte[0], clig: r.teinte[1], frein: r.teinte[2] } : {}) }); if (i === n >> 1) r.ecart = [lng - p0[0], lat - p0[1], alt];
     }
   }
+  // un nombre propre à chaque voiture : ses voyageurs restent les mêmes tout le long
+  const graine = (r, i) => { if (r.gr === undefined) { let h = 7; for (const c of String(r.k)) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; r.gr = ((h >>> 0) % 997) / 997; } return (r.gr + i * 0.1731) % 1; };
   const voitures = (c) => scene(c).air;
   // l'œil de la caméra, et l'endroit de la chaussée derrière lequel on voit un point du sous-sol : les étiquettes s'y posent
   const oeil = () => { const p = map.getFreeCameraOptions().position; return { lng: p.x * 360 - 180, lat: (360 / Math.PI) * Math.atan(Math.exp(((180 - p.y * 360) * Math.PI) / 180)) - 90, z: p.z * 40075016.7 * Math.cos((map.getCenter().lat * Math.PI) / 180) }; };
@@ -3028,7 +3131,7 @@ const BUS = (() => {
       const S = modele(b); if (!S) { b.vol = 0; continue; } const q = PLACE.get(b.k), g = q && q.g, s = q ? q.s : s0, n_ = S.v.length, L_ = LB[b.l]; b.vol = 1;
       for (let i = 0; i < n_; i++) {
         const [nom, xv] = S.v[i], pv = (S.pv && S.pv[nom]) || 3, a = point(b, s + xv + pv), e = point(b, s + xv - pv); let dx = a[0] - e[0], dy = a[1] - e[1]; const l = Math.hypot(dx, dy); if (l < 0.5) continue; dx /= l; dy /= l;
-        memo.push({ lng: TRAFIC.lng((a[0] + e[0]) / 2), lat: TRAFIC.lat((a[1] + e[1]) / 2), fx: dx, fy: dy, alt: 0.03, pente: 0, nom, bus: true, avant: i === 0, arriere: i === n_ - 1, queue: i > 0, cache: false, roul: s / 0.48, dest: `${L_.court}\t${b.t}`, num: L_.court, coul: L_.mode === 'nuit' ? '#13294B' : L_.coul, encre: L_.mode === 'nuit' ? '#FFFFFF' : L_.texte, frein: g ? g.frein : 0, clig: g ? g.clig : 0, id: g ? g.id : 0 });
+        memo.push({ lng: TRAFIC.lng((a[0] + e[0]) / 2), lat: TRAFIC.lat((a[1] + e[1]) / 2), fx: dx, fy: dy, alt: 0.03, pente: 0, nom, bus: true, avant: i === 0, arriere: i === n_ - 1, queue: i > 0, cache: false, roul: s / 0.48, dest: `${L_.court}\t${b.t}`, num: L_.court, coul: L_.mode === 'nuit' ? '#13294B' : L_.coul, encre: L_.mode === 'nuit' ? '#FFFFFF' : L_.texte, frein: g ? g.frein : 0, clig: g ? g.clig : 0, id: g ? g.id : 0, g: (b.gr === undefined ? (b.gr = [...String(b.k)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) / 997) : b.gr) });
       }
     }
     return memo;
@@ -3389,9 +3492,18 @@ function suisFrance(n) {
 // Rien ne doit cacher ce que la caméra accompagne : entre elle et le train, le bus, la gare ou le voyageur, la ville
 // s'abaisse. À pied, tout le quartier descend au rez-de-chaussée : on voit les rues, les boutiques et le chemin.
 let gareVue = null, regard = null;
+// En balade aussi, à hauteur de rue : quand la carte s'arrête sur une chaussée, ce qui la cache s'abaisse. Pendant le geste, rien ne bouge ; sur un immeuble, il reste debout.
+let flane = null, flaneT = 0;
+function balade(n) {
+  const c = map.getCenter(), loin = flane && Math.hypot((flane[0] - c.lng) * MLO, (flane[1] - c.lat) * 110574);
+  if (map.getZoom() < (flane ? 18.6 : 18.9) || map.getPitch() < 38) return (flane = null); if (loin > 60) flane = null;
+  if (map.isMoving()) { flaneT = n; return flane && { ll: flane, z: 1.6, r: 13, h: 60 }; }
+  if (n - flaneT > 260 && n > (balade.t || 0)) { balade.t = n + 400; flane = TRAFIC.chaussee(TRAFIC.X(c.lng), TRAFIC.Y(c.lat)) < (flane ? 9 : 3.5) ? [c.lng, c.lat] : null; }
+  return flane && { ll: flane, z: 1.6, r: 13, h: 60 };
+}
 function regardVille(nowT, t) {
   const veh = gui ? gui.phase === 'bord' && gui.key && trains.get(gui.key) : t, dt = Math.min(0.1, (nowT - (regardVille.t || nowT)) / 1000); regardVille.t = nowT;
-  const v = veh && !veh.hidden && line ? { ll: posAt(veh, 0, shownKm(veh, lenOf(veh) / 2000)).ll, z: 2.6, r: 24, h: 60 } : gui && moi && gui.phase !== 'bord' ? { ll: ouMoi(nowT), z: 1.2, r: gui.phase === 'marche' ? 15 : 22, h: gui.phase === 'marche' ? 3.3 : 60 } : frS && frS.ll && !frS.sous ? { ll: frS.ll, z: 2.6 + (frS.alt || 0), r: 24, h: 60 } : gareVue && !gui ? { ll: gareVue, z: 3, r: 46, h: 60, lieu: true } : null;
+  const v = veh && !veh.hidden && line ? { ll: posAt(veh, 0, shownKm(veh, lenOf(veh) / 2000)).ll, z: 2.6, r: 24, h: 60 } : gui && moi && gui.phase !== 'bord' ? { ll: ouMoi(nowT), z: 1.2, r: gui.phase === 'marche' ? 15 : 22, h: gui.phase === 'marche' ? 3.3 : 60 } : frS && frS.ll && !frS.sous ? { ll: frS.ll, z: 2.6 + (frS.alt || 0), r: 24, h: 60 } : gareVue && !gui ? { ll: gareVue, z: 3, r: 46, h: 60, lieu: true } : !gui && !frS && !veh ? balade(nowT) : null;
   if (!v && !regard) return;
   if (!regard) regard = { ...v, r: 0.1, h: 60 };
   const k = calm ? 1 : 1 - Math.exp(-dt / 0.28); if (v) { regard.ll = v.ll; regard.z = v.z; regard.lieu = !!v.lieu; } regard.r += ((v ? v.r : 0) - regard.r) * k; regard.h += ((v ? v.h : 60) - regard.h) * k;
@@ -3623,12 +3735,12 @@ function onMessage(m) {
   } else if (m.type === 'pad') {
     padBottom = m.bottom; liftCredits(m.bottom); if (frS) frS.bas = padBottom; else if (!follow && !map.isMoving()) map.easeTo({ padding: { top: 0, bottom: padBottom, left: 0, right: 0 }, duration: 400 });
   } else if (m.type === 'flat') {
-    flat = !!m.on; map.easeTo({ pitch: flat ? 0 : 62, duration: 700 });
+    flat = !!m.on; if (REPRISE && REPRISE.c && !REPRISE.vu) REPRISE.vu = 1; else map.easeTo({ pitch: flat ? 0 : 62, duration: 700 });   // après un arrêt, la caméra reste où elle était
     applyReal();
   } else if (m.type === 'display') {
     // Réglages d'affichage : économie, contraste, animations réduites, trains et lieux visibles.
     calm = !!m.calm;
-    try { map.setPixelRatio(m.eco ? 1.5 : Math.min(window.devicePixelRatio || 1, 2.5)); } catch (_) {}
+    try { map.setPixelRatio(m.eco ? 1.5 : Math.min(window.devicePixelRatio || 1, [2.5, 2, 1.7][FRUGAL])); } catch (_) {}
     for (const id of ['trains', 'trains-haut', 'trains-n', 'trains-socle', 'trains-info', 'trains-info-bus']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', !m.showTrains || (id === 'trains-n' && !night()) ? 'none' : 'visible');
     contraste = !!m.contrast; traits();
     map.setPaintProperty('ter-line', 'line-width', m.contrast ? ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 6] : LINE_W);
@@ -3668,6 +3780,10 @@ function onMessage(m) {
     moi = { a: saut ? m.ll : ouMoi(nowM), b: m.ll, t0: nowM, dur: saut ? 1 : Math.max(200, Math.min(1500, nowM - moi.t0 + 40)), brg: m.brg, acc: m.acc || 0 }; moiDessine = false;
   } else if (m.type === 'ambiance') {
     ambMode = m.preset; applyAmbiance();
+  } else if (m.type === 'pouls') {
+    send({ type: 'pouls' });
+  } else if (m.type === 'memoire') {
+    VILLE.libere(!!m.tout);   // le téléphone manque de mémoire, ou l'appli passe derrière une autre
   }
 }
 // Les modèles embarqués arrivent avant tout le reste (« asset » un par un, puis « assetsDone »).
@@ -3860,9 +3976,13 @@ function setup() {
   if (FRANCE) RAIL.demarre(document.getElementById('res-src').textContent, modelUrl('france/idf/')).catch((e) => console.log('[réseau]', e)); if (MONUMENTS.length) VILLE.monuments(MONUMENTS);
   if (!DAKAR) map.on('moveend', () => { if (chezNous() !== applyReal.nous) applyReal(); });
   try { map.addLayer(VILLE.coucheSol, map.getLayer('ter-ballast') ? 'ter-ballast' : undefined); map.addLayer(VILLE.coucheVoies, map.getLayer('ter-glow') ? 'ter-glow' : undefined); if (FRANCE) map.addLayer(VILLE.sous.couche, map.getLayer('route-fait') ? 'route-fait' : undefined); map.addLayer(VILLE.couche); VILLE.demarre(document.getElementById('gen-src').textContent, modelUrl).catch((e) => console.log('[ville]', e)); } catch (e) { console.log('[ville]', e); }
+  if (REPRISE && REPRISE.c) map.jumpTo({ center: REPRISE.c, zoom: REPRISE.z, pitch: REPRISE.p, bearing: REPRISE.b, ...(REPRISE.m ? { padding: REPRISE.m } : {}) });
   ready = true; pending.splice(0).forEach(onMessage);
   requestAnimationFrame(tick);
   send({ type: 'ready' });
+  // où regarde la caméra, pour y revenir si la carte doit repartir ; et l'image perdue (mémoire reprise par le téléphone)
+  let vu = ''; setInterval(() => { const c = map.getCenter(), v = { c: [+c.lng.toFixed(6), +c.lat.toFixed(6)], z: +map.getZoom().toFixed(2), p: Math.round(map.getPitch()), b: Math.round(map.getBearing()), m: map.getPadding() }, k = JSON.stringify(v); if (k !== vu) { vu = k; send({ type: 'cam', vue: v }); } }, 2000);
+  map.getCanvas().addEventListener('webglcontextlost', () => send({ type: 'perdu' }));
 }
 </script>
 </body>
