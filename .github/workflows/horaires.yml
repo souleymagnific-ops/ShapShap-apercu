@@ -1,0 +1,29 @@
+name: Horaires officiels du moment
+# Deux ou trois fois par mois, va chercher les horaires officiels, les greffe sur le réseau de l'appli et les met en ligne. Rien ne part si la relecture échoue.
+on:
+  schedule:
+    - cron: '23 2 2,12,22 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: horaires
+jobs:
+  horaires:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            horaires
+            models/france/idf
+            models/france/nat
+      - run: pip install -q polars numpy && bash horaires/maj.sh models/france
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git add -A models/france/idf/h models/france/idf/horaires.json models/france/nat/h
+          git commit -qm "Horaires officiels du $(TZ=Europe/Paris date +%d/%m/%Y)"; git push -q || (git pull -q --rebase && git push -q)
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" # une mise en ligne faite par GitHub lui-même ne reconstruit pas le site toute seule
